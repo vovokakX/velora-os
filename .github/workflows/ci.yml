@@ -53,7 +53,9 @@ jobs:
         working-directory: userland
         env:
           CARGO_TARGET_DIR: ../target/user
-          RUSTFLAGS: -C relocation-model=static -C force-frame-pointers=yes
+          RUSTFLAGS: >-
+            -C relocation-model=static -C force-frame-pointers=yes
+            --cfg polyval_force_soft --cfg aes_force_soft --cfg poly1305_force_soft --cfg chacha20_force_soft --cfg sha2_force_soft --cfg curve25519_dalek_backend="serial"
         run: |
           cargo clippy --target x86_64-unknown-none -- -D warnings
           cargo clippy --manifest-path ../libc/vlibc/Cargo.toml --target x86_64-unknown-none --features cabi -- -D warnings

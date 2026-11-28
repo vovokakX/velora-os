@@ -76,9 +76,12 @@ cp "$KERNEL" "$KCOPY"
 # 3. User programs and the initramfs. They are built with their own flags
 # (lower-half code, static relocation model) and target directory.
 echo "==> building user programs"
+# The RustCrypto crates of the TLS in /bin/velora use their software
+# backends: the target has no SIMD (D64).
+CRYPTO_CFG='--cfg polyval_force_soft --cfg aes_force_soft --cfg poly1305_force_soft --cfg chacha20_force_soft --cfg sha2_force_soft --cfg curve25519_dalek_backend="serial"'
 USER_TARGET="target/user"
 (cd userland && CARGO_TARGET_DIR="../$USER_TARGET" \
-    RUSTFLAGS="-C relocation-model=static -C force-frame-pointers=yes" \
+    RUSTFLAGS="-C relocation-model=static -C force-frame-pointers=yes $CRYPTO_CFG" \
     cargo build --release --target x86_64-unknown-none)
 UBIN="$USER_TARGET/x86_64-unknown-none/release"
 INITRD="$BUILD/initramfs.tar"
@@ -97,7 +100,7 @@ cargo run -q -p mkpasswd --release -- --out "$SHADOW" \
 KSTRIP="$BUILD/velora-$MODE-stripped.elf"
 cargo run -q -p kstrip --release -- "$KCOPY" "$KSTRIP"
 
-PROGRAMS="hello vtest login vsh ls cat cp mv rm mkdir touch echo clear ps kill mem uptime date whoami reboot shutdown help velofetch df passwd ip ping nc host fetch plume dmesg velora-setup velora-start uidemo lumi"
+PROGRAMS="hello vtest login vsh ls cat cp mv rm mkdir touch echo clear ps kill mem uptime date whoami reboot shutdown help velofetch df passwd ip ping nc host fetch plume dmesg velora-setup velora-start uidemo lumi velora"
 FILES=()
 for p in $PROGRAMS; do
     FILES+=(--file "bin/$p=$UBIN/$p:755")

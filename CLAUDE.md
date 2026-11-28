@@ -393,7 +393,7 @@ cargo clippy --workspace --exclude velora-kernel --all-targets -- -D warnings
 cargo clippy -p velora-kernel --target x86_64-unknown-none -- -D warnings
 cargo clippy -p velora-kernel --target x86_64-unknown-none --features ktest -- -D warnings
 (cd userland && CARGO_TARGET_DIR=../target/user \
-  RUSTFLAGS="-C relocation-model=static -C force-frame-pointers=yes" \
+  RUSTFLAGS='-C relocation-model=static -C force-frame-pointers=yes --cfg polyval_force_soft --cfg aes_force_soft --cfg poly1305_force_soft --cfg chacha20_force_soft --cfg sha2_force_soft --cfg curve25519_dalek_backend="serial"' \
   cargo clippy --target x86_64-unknown-none -- -D warnings)
 ./test.sh
 ```
