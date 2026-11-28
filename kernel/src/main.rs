@@ -22,6 +22,7 @@ mod input;
 mod ktest;
 mod mm;
 mod net;
+mod netman;
 mod panic;
 mod power;
 mod pty;
@@ -136,6 +137,7 @@ extern "C" fn kmain_on_kernel_stack() -> ! {
     fs::init();
     fs::automount();
     net::init();
+    netman::init();
     arch::cpu::enable_interrupts();
     kok!(
         "scheduler running (preemptive, {} Hz time slices)",

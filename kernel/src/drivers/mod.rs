@@ -7,6 +7,7 @@ pub mod block;
 pub mod dma;
 pub mod e1000;
 pub mod hda;
+pub mod iwlwifi;
 pub mod msix;
 pub mod nvme;
 pub mod pci;

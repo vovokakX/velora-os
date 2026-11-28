@@ -34,5 +34,7 @@ velora-auth = { path = "../libc/auth", optional = true }
 velora-pci = { path = "../drivers/pci" }
 velora-rtc = { path = "../drivers/rtc" }
 velora-hda = { path = "../drivers/hda" }
+velora-iwlwifi = { path = "../drivers/iwlwifi" }
+velora-netman = { path = "netman" }
 velora-input = { path = "../drivers/input" }
 velora-usb = { path = "../drivers/usb" }
