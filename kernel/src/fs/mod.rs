@@ -117,8 +117,9 @@ pub fn init() {
     v.mount("/tmp", "memory", Box::new(MemFs::new(0o1777, TMP_CAPACITY)))
         .expect("mount /tmp");
     if on_disk {
+        let system = mount_slot(&mut v);
         *VFS.lock() = Some(v);
-        kok!("VFS: root on disk, devfs at /dev, memory at /tmp");
+        kok!("VFS: root on disk{}, devfs at /dev, memory at /tmp", system);
         return;
     }
     // Home directories live in memory in the Live system; login creates
@@ -134,6 +135,50 @@ pub fn init() {
         "VFS: initramfs at / ({} files, read-only), devfs at /dev, memory at /tmp, /home, /root, /var",
         files
     );
+}
+
+/// The update slot the system booted from (`velora.slot=a` or `b`, D64).
+pub fn boot_slot() -> Option<&'static str> {
+    crate::boot::cmdline()
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("velora.slot="))
+        .filter(|s| *s == "a" || *s == "b")
+}
+
+/// An installed system that boots from an update slot keeps its programs
+/// and shared files in the slot's `system.tar`: mounts its `bin` and `usr`
+/// read-only over the directories on disk. User files and settings (`/etc`,
+/// `/home`, `/root`, `/var`) stay on the disk.
+fn mount_slot(v: &mut Vfs) -> &'static str {
+    let Some(slot) = boot_slot() else {
+        return "";
+    };
+    let data = initramfs::data();
+    if data.is_empty() {
+        kwarn!(
+            "velora.slot={}: no system.tar module; programs from the disk",
+            slot
+        );
+        return "";
+    }
+    let cred = velora_vfs::Cred::ROOT;
+    for dir in ["bin", "usr"] {
+        let at = format!("/{}", dir);
+        if v.stat_path(&at, &cred).is_err()
+            && let Err(e) = v.create(&at, velora_vfs::Kind::Dir, 0o755, &cred, now())
+        {
+            kwarn!("cannot create {}: {}", at, e);
+            continue;
+        }
+        if let Err(e) = v.mount(&at, "system", Box::new(tarfs::TarFs::under(data, dir))) {
+            kwarn!("cannot mount the system files at {}: {}", at, e);
+        }
+    }
+    if slot == "a" {
+        ", system files from slot a"
+    } else {
+        ", system files from slot b"
+    }
 }
 
 #[derive(Clone, Debug)]

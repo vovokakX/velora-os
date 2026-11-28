@@ -1,5 +1,7 @@
 //! The initramfs: a ustar archive the bootloader loads as a module. The VFS
-//! mounts it read-only at `/` (see `fs::tarfs`).
+//! mounts it read-only at `/` (see `fs::tarfs`). An installed system with
+//! update slots (D64) loads its slot's `system.tar` instead, and only its
+//! `/bin` and `/usr` are mounted, over the root on disk.
 
 use crate::boot;
 use crate::mm::phys_to_virt;
@@ -14,7 +16,7 @@ pub fn init() -> Result<(usize, u64), &'static str> {
     let m = boot::info()
         .modules()
         .iter()
-        .find(|m| m.path().ends_with("initramfs.tar"))
+        .find(|m| m.path().ends_with("initramfs.tar") || m.path().ends_with("system.tar"))
         .ok_or("no initramfs module")?;
     BASE.store(phys_to_virt(m.phys), Ordering::SeqCst);
     SIZE.store(m.size, Ordering::SeqCst);

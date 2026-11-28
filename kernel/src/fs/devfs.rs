@@ -6,7 +6,8 @@
 //! stereo samples; a write takes what fits in the buffer, `Busy` when
 //! nothing does), mixer (volume, mute and output as text,
 //! `velora_hda::mixer`), netctl (the network manager as text,
-//! `velora_netman`) and one node per disk.
+//! `velora_netman`), cmdline (the kernel command line, read-only; `velora`
+//! finds its update slot there, D64) and one node per disk.
 //!
 //! Disks are read and written at byte offsets that are multiples of the
 //! sector size. The console node is turned into a console handle when it
@@ -29,6 +30,7 @@ const POINTER: Ino = 8;
 const AUDIO: Ino = 9;
 const MIXER: Ino = 10;
 const NETCTL: Ino = 11;
+const CMDLINE: Ino = 12;
 const FIRST_DISK: Ino = 16;
 
 pub struct DevFs {
@@ -55,6 +57,7 @@ impl DevFs {
             (String::from("audio"), AUDIO, Kind::CharDevice),
             (String::from("mixer"), MIXER, Kind::File),
             (String::from("netctl"), NETCTL, Kind::File),
+            (String::from("cmdline"), CMDLINE, Kind::File),
         ];
         for (i, d) in self.disks.iter().enumerate() {
             v.push((
@@ -107,6 +110,7 @@ impl FileSystem for DevFs {
             MOUSE | KEYBOARD | POINTER => (Kind::CharDevice, 0o444, 0),
             AUDIO => (Kind::CharDevice, 0o666, 0),
             MIXER | NETCTL => (Kind::File, 0o666, 0),
+            CMDLINE => (Kind::File, 0o444, 0),
             _ => {
                 let d = self.disk(ino).ok_or(FsError::NotFound)?;
                 (Kind::BlockDevice, 0o600, d.size_bytes())
@@ -159,11 +163,15 @@ impl FileSystem for DevFs {
             CONSOLE_INO => Err(FsError::Unsupported),
             KMSG => Ok(crate::console::klog::read(offset as usize, buf)),
             AUDIO => Ok(0),
-            MIXER | NETCTL => {
-                let text = if ino == MIXER {
-                    crate::drivers::hda::mixer_text()
-                } else {
-                    crate::netman::status_text()
+            MIXER | NETCTL | CMDLINE => {
+                let text = match ino {
+                    MIXER => crate::drivers::hda::mixer_text(),
+                    NETCTL => crate::netman::status_text(),
+                    _ => alloc::format!(
+                        "{}
+",
+                        crate::boot::cmdline()
+                    ),
                 };
                 let b = text.as_bytes();
                 let start = (offset as usize).min(b.len());
@@ -229,7 +237,7 @@ impl FileSystem for DevFs {
         match ino {
             ROOT => Err(FsError::IsDir),
             NULL | ZERO => Ok(data.len()),
-            CONSOLE_INO | KMSG | MOUSE | KEYBOARD | POINTER => Err(FsError::Unsupported),
+            CONSOLE_INO | KMSG | MOUSE | KEYBOARD | POINTER | CMDLINE => Err(FsError::Unsupported),
             AUDIO => match crate::drivers::hda::write(data) {
                 None => Err(FsError::Io),
                 Some(0) if !data.is_empty() => Err(FsError::Busy),
