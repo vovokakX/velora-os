@@ -7,6 +7,8 @@ use alloc::vec::Vec;
 
 /// The sound card's volume, mute and outputs (`/dev/mixer`).
 pub use velora_hda::mixer::State as Mixer;
+/// The network manager state (`/dev/netctl`).
+pub use velora_netman::Status as NetStatus;
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct DirEntry {
@@ -149,6 +151,16 @@ pub trait Host {
     /// rest did not fit and is dropped).
     fn play(&mut self, _pcm: &[u8]) -> usize {
         0
+    }
+    /// The network manager: wired, Wi-Fi, saved networks; `None` if the
+    /// system has none.
+    fn netctl(&mut self) -> Option<NetStatus> {
+        None
+    }
+    /// Sends network manager commands (`connect<TAB>SSID<TAB>PASSWORD`,
+    /// `disconnect`, `forget<TAB>SSID`, `airplane<TAB>0|1`, `scan`).
+    fn net_command(&mut self, _cmd: &str) -> bool {
+        false
     }
     /// The screen's size in pixels and the bits per pixel.
     fn display_mode(&self) -> (u32, u32, u32) {

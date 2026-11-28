@@ -4,7 +4,7 @@
 //! session.
 
 use crate::host::{
-    DirEntry, Host, Mixer, NetState, Power, SysInfo, Term, TermRead, UserInfo, parent,
+    DirEntry, Host, Mixer, NetState, NetStatus, Power, SysInfo, Term, TermRead, UserInfo, parent,
 };
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
@@ -37,6 +37,8 @@ pub struct FakeHost {
     pub mixer: Option<Mixer>,
     /// Everything played.
     pub played: Vec<u8>,
+    /// The network manager with the made-up Wi-Fi networks.
+    pub netman: velora_netman::Manager,
 }
 
 impl Default for FakeHost {
@@ -66,6 +68,13 @@ impl FakeHost {
                 ..Mixer::default()
             }),
             played: Vec::new(),
+            netman: {
+                let mut m = velora_netman::Manager::new(Some(Box::new(
+                    velora_netman::FakeRadio::default(),
+                )));
+                m.scan();
+                m
+            },
         };
         for d in [
             "/",
@@ -250,6 +259,22 @@ impl Host for FakeHost {
         }
         self.played.extend_from_slice(pcm);
         pcm.len()
+    }
+
+    fn netctl(&mut self) -> Option<NetStatus> {
+        let wired = velora_netman::Wired {
+            present: true,
+            ip: Some([10, 0, 2, 15]),
+            prefix: 24,
+            gateway: [10, 0, 2, 2],
+            dns: [10, 0, 2, 3],
+            mac: [0x52, 0x54, 0, 0x12, 0x34, 0x56],
+        };
+        Some(NetStatus::parse(&self.netman.status_text(&wired)))
+    }
+
+    fn net_command(&mut self, cmd: &str) -> bool {
+        self.netman.command(cmd).is_ok()
     }
 
     fn net(&mut self) -> NetState {

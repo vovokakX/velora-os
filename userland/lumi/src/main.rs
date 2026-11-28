@@ -24,7 +24,7 @@ use velora_auth::{parse_passwd, shadow_hash, verify_password};
 use velora_lumi::apps::Assets;
 use velora_lumi::config::{self, Config};
 use velora_lumi::host::{
-    DirEntry, Host, Mixer, NetState, Power, SysInfo, Term, TermRead, UserInfo,
+    DirEntry, Host, Mixer, NetState, NetStatus, Power, SysInfo, Term, TermRead, UserInfo,
 };
 use velora_lumi::{Desktop, Exit, Pointer as Shape};
 use velora_ui::Event;
@@ -322,6 +322,17 @@ impl Host for System {
             },
             Err(_) => SysInfo::default(),
         }
+    }
+
+    fn netctl(&mut self) -> Option<NetStatus> {
+        let text = fs::read("/dev/netctl").ok()?;
+        Some(NetStatus::parse(core::str::from_utf8(&text).ok()?))
+    }
+
+    fn net_command(&mut self, cmd: &str) -> bool {
+        fs::File::open_with("/dev/netctl", fs::flags::WRITE, 0)
+            .and_then(|mut f| f.write(cmd.as_bytes()))
+            .is_ok()
     }
 
     fn mixer(&mut self) -> Option<Mixer> {

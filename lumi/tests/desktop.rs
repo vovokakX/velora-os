@@ -456,3 +456,52 @@ fn the_sound_window_sets_the_volume() {
         text
     );
 }
+
+/// The network window with the made-up Wi-Fi networks: a wrong password
+/// keeps the network open with the reason, the right one connects and
+/// saves it, Forget and airplane mode work from the window.
+#[test]
+fn the_network_window_connects_to_wifi() {
+    let mut r = Run::new(1280, 800);
+    r.login();
+    r.wait(800);
+    let click = |r: &mut Run, x: i32, y: i32| {
+        r.step(&[Event::MouseMove { x, y }]);
+        r.step(&[Event::MouseButton { down: true }]);
+        r.step(&[Event::MouseButton { down: false }]);
+    };
+    let icon = r.d.panel_item_rect("network").unwrap();
+    click(&mut r, icon.center_x(), icon.center_y());
+    r.wait(300);
+    let rows = r.d.network_rows();
+    assert_eq!(rows.len(), 5, "five made-up networks");
+    // "Velora Home" with a wrong password.
+    click(&mut r, rows[0].center_x(), rows[0].center_y());
+    r.typed("wrongpass");
+    r.key(Key::Enter);
+    let st = r.h.netman.state.clone();
+    assert_eq!(st, velora_netman::WifiState::Disconnected);
+    assert_eq!(r.h.netman.error, Some(velora_netman::Failure::BadPassword));
+    // The right one: connected and saved.
+    r.typed("velora123");
+    r.key(Key::Enter);
+    r.wait(100);
+    assert_eq!(
+        r.h.netman.state,
+        velora_netman::WifiState::Connected("Velora Home".into())
+    );
+    assert_eq!(r.h.netman.saved.len(), 1);
+    // Open it again: Forget leaves and removes it.
+    let rows = r.d.network_rows();
+    click(&mut r, rows[0].center_x(), rows[0].center_y());
+    let forget = r.d.network_button("forget").expect("no Forget button");
+    click(&mut r, forget.center_x(), forget.center_y());
+    assert_eq!(r.h.netman.state, velora_netman::WifiState::Disconnected);
+    assert!(r.h.netman.saved.is_empty());
+    // Airplane mode turns Wi-Fi off and the list goes.
+    let plane = r.d.network_button("airplane").unwrap();
+    click(&mut r, plane.center_x(), plane.center_y());
+    assert!(r.h.netman.airplane);
+    r.wait(100);
+    assert!(r.d.network_rows().is_empty());
+}

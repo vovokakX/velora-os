@@ -230,12 +230,18 @@ pub struct Desktop {
     pub(crate) pop_hover: Option<usize>,
     pub(crate) login: crate::login::Login,
     pub(crate) net: crate::host::NetState,
-    net_next: u64,
+    pub(crate) net_next: u64,
     /// The sound card's state as last read (`None`: no card).
     pub(crate) sound: Option<crate::host::Mixer>,
     pub(crate) sound_next: u64,
     /// The volume slider of the small sound window is being dragged.
     pub(crate) vol_drag: bool,
+    /// The network manager's state as last read.
+    pub(crate) netst: Option<crate::host::NetStatus>,
+    /// The Wi-Fi network opened in the network window, and the password
+    /// being typed for it.
+    pub(crate) net_sel: Option<String>,
+    pub(crate) net_pass: String,
     /// The last frame took this long (us), for the frame counter.
     pub frame_us: u64,
     /// A progress line to print at the next frame.
@@ -319,6 +325,9 @@ impl Desktop {
             sound: host.mixer(),
             sound_next: 0,
             vol_drag: false,
+            netst: host.netctl(),
+            net_sel: None,
+            net_pass: String::new(),
             frame_us: 0,
             host_log_pending: None,
             anim_prev: false,
@@ -1674,6 +1683,7 @@ impl Desktop {
                 Event::Key {
                     key: Key::Escape, ..
                 } if self.popover.is_some() => self.close_popover(),
+                Event::Key { key, .. } if self.net_key(key, host) => {}
                 Event::Key { .. } | Event::Chord { .. } => {
                     if let Some(id) = self.focused_window() {
                         self.send_to_window(id, *ev);
@@ -1765,6 +1775,7 @@ impl Desktop {
                 let r = self.panel_rect();
                 self.add_damage(r);
             }
+            self.refresh_netctl(host);
         }
         if self.mode == Mode::Session && now >= self.sound_next {
             self.sound_next = now + 1000;

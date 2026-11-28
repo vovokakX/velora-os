@@ -244,4 +244,46 @@ fn main() {
     r.step(&[Event::MouseButton { down: false }]);
     r.wait(300);
     r.shot("22-damage-debug");
+    r.step(&[Event::Chord {
+        key: Key::Char('d'),
+        mods: mods::CTRL | mods::ALT,
+    }]);
+    while !r.d.window_titles().is_empty() {
+        r.step(&[Event::Chord {
+            key: Key::F(4),
+            mods: mods::ALT,
+        }]);
+        r.wait(300);
+    }
+    r.d.damage_all();
+    r.wait(300);
+    // The sound and network windows of the panel.
+    let click = |r: &mut Run, x: i32, y: i32| {
+        r.step(&[Event::MouseMove { x, y }]);
+        r.step(&[Event::MouseButton { down: true }]);
+        r.step(&[Event::MouseButton { down: false }]);
+    };
+    let vol = r.d.panel_item_rect("volume").unwrap();
+    click(&mut r, vol.center_x(), vol.center_y());
+    r.wait(400);
+    r.shot("23-sound");
+    r.key(Key::Escape);
+    r.wait(300);
+    let net = r.d.panel_item_rect("network").unwrap();
+    click(&mut r, net.center_x(), net.center_y());
+    r.wait(400);
+    r.shot("24-network");
+    let rows = r.d.network_rows();
+    click(&mut r, rows[0].center_x(), rows[0].center_y());
+    for ch in "velora".chars() {
+        r.key(Key::Char(ch));
+    }
+    r.wait(200);
+    r.shot("25-wifi-password");
+    for ch in "123".chars() {
+        r.key(Key::Char(ch));
+    }
+    r.key(Key::Enter);
+    r.wait(300);
+    r.shot("26-wifi-connected");
 }

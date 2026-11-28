@@ -496,27 +496,7 @@ impl Desktop {
                     )
                 }
                 Item::Network => {
-                    let on = self.net.ip.is_some();
-                    let ncol = if on { t.text_dim } else { t.text_faint };
-                    icons::draw(
-                        c,
-                        Icon::Network,
-                        ix + self.s(1),
-                        iy + self.s(1),
-                        isz - self.s(2),
-                        fade(ncol, alpha as u8),
-                        0,
-                    );
-                    if !on {
-                        c.line(
-                            ix + self.s(4),
-                            iy + self.s(4),
-                            ix + isz - self.s(4),
-                            iy + isz - self.s(4),
-                            FX * 3 / 2,
-                            fade(t.text_dim, alpha as u8),
-                        );
-                    }
+                    self.draw_net_icon(c, ix + self.s(1), iy + self.s(1), isz - self.s(2), alpha)
                 }
                 Item::Clock => {
                     let txt = self.clock_text();
@@ -581,10 +561,16 @@ impl Desktop {
                 Some(m) => alloc::format!("{} {} %", tr(ru, "Громкость", "Volume"), m.volume),
                 None => String::from(tr(ru, "Звуковое устройство не найдено", "No sound device")),
             },
-            Item::Network => String::from(match self.net.ip {
-                Some(_) => tr(ru, "Сеть: подключено", "Network: connected"),
-                None => tr(ru, "Сеть: нет подключения", "Network: not connected"),
-            }),
+            Item::Network => match self.netst.as_ref().map(|s| (&s.wifi, s.airplane)) {
+                Some((_, true)) => String::from(tr(ru, "Режим «в самолёте»", "Airplane mode")),
+                Some((velora_netman::WifiState::Connected(ssid), _)) => {
+                    alloc::format!("Wi-Fi: {}", ssid)
+                }
+                _ => String::from(match self.net.ip {
+                    Some(_) => tr(ru, "Сеть: подключено", "Network: connected"),
+                    None => tr(ru, "Сеть: нет подключения", "Network: not connected"),
+                }),
+            },
             Item::Clock => self.local_now().map_or(String::new(), |l| l.date(ru)),
             Item::Sep => return None,
         };
@@ -660,6 +646,11 @@ impl Desktop {
             // Read again when it opens (Settings may have changed it).
             self.sound_next = 0;
         }
+        if k == PopKind::Network {
+            self.net_sel = None;
+            self.net_pass.clear();
+            self.net_next = 0;
+        }
         self.popover = Some(Popover {
             kind: k,
             t0: self.now,
@@ -695,6 +686,7 @@ impl Desktop {
                 ),
                 _ => (self.s(300), self.s(132)),
             },
+            PopKind::Network if self.netst.is_some() => (self.s(340), self.net_pop_height()),
             _ => (self.s(300), self.s(132)),
         };
         let anchor = self
@@ -765,6 +757,15 @@ impl Desktop {
             .is_some_and(|p| p.kind == PopKind::Volume)
         {
             self.volume_click(x, y, host);
+            return true;
+        }
+        if self
+            .popover
+            .as_ref()
+            .is_some_and(|p| p.kind == PopKind::Network)
+            && self.netst.is_some()
+        {
+            self.net_click(x, y, host);
             return true;
         }
         let hit = self.pop_items().into_iter().find(|(_, r)| r.contains(x, y));
@@ -916,6 +917,7 @@ impl Desktop {
                     );
                 }
             }
+            PopKind::Network if self.netst.is_some() => self.draw_net_pop(c, fonts, r, &al),
             PopKind::Network => {
                 fonts.draw(
                     c,

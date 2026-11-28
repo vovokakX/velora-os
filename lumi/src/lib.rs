@@ -17,6 +17,7 @@ pub mod gfx;
 pub mod host;
 mod launcher;
 mod login;
+mod netpop;
 mod panel;
 pub mod sound;
 pub mod tz;

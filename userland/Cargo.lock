@@ -186,11 +186,16 @@ version = "0.16.0"
 dependencies = [
  "velora-gfx",
  "velora-hda",
+ "velora-netman",
  "velora-ui",
 ]
 
 [[package]]
 name = "velora-mm"
+version = "0.16.0"
+
+[[package]]
+name = "velora-netman"
 version = "0.16.0"
 
 [[package]]

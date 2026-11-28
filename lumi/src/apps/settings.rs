@@ -31,19 +31,21 @@ enum Page {
     Windows,
     Input,
     Display,
+    Network,
     Time,
     Sound,
     User,
     About,
 }
 
-const PAGES: [Page; 10] = [
+const PAGES: [Page; 11] = [
     Page::Appearance,
     Page::Wallpaper,
     Page::Panel,
     Page::Windows,
     Page::Input,
     Page::Display,
+    Page::Network,
     Page::Time,
     Page::Sound,
     Page::User,
@@ -59,6 +61,7 @@ impl Page {
             Page::Windows => tr(ru, "Окна", "Windows"),
             Page::Input => tr(ru, "Мышь и клавиатура", "Mouse and keyboard"),
             Page::Display => tr(ru, "Экран", "Display"),
+            Page::Network => tr(ru, "Сеть", "Network"),
             Page::Time => tr(ru, "Дата и время", "Date and time"),
             Page::Sound => tr(ru, "Звук", "Sound"),
             Page::User => tr(ru, "Пользователь", "User"),
@@ -74,6 +77,7 @@ impl Page {
             Page::Windows => Icon::Window,
             Page::Input => Icon::Pointer,
             Page::Display => Icon::Display,
+            Page::Network => Icon::Network,
             Page::Time => Icon::Clock,
             Page::Sound => Icon::Speaker,
             Page::User => Icon::User,
@@ -561,7 +565,8 @@ impl App for Settings {
         let mut y = r.y + s(12);
         for (i, p) in PAGES.iter().enumerate() {
             let row = Rect::new(side.x + s(10), y, side.w - s(20), row_h - s(4));
-            let id = 10 + i as u32;
+            // Ids of their own: page widgets use 10 and up (11 pages reached 20).
+            let id = 600 + i as u32;
             let resp = cx.ui.interact(id, row);
             let here = self.page == *p;
             let hov = cx.ui.anim(id, 1, if resp.hovered { 255 } else { 0 }, 120) as u8;
@@ -648,6 +653,7 @@ impl App for Settings {
             Page::Windows => self.windows(cx, &a, y0, &mut cfg),
             Page::Input => self.input(cx, &a, y0, &mut cfg),
             Page::Display => self.display(cx, &a, y0, &mut cfg),
+            Page::Network => (false, self.network(cx, &a, y0)),
             Page::Time => self.time(cx, &a, y0, &mut cfg),
             Page::Sound => (false, self.sound(cx, &a, y0)),
             Page::User => (false, self.user(cx, &a, y0)),
@@ -1867,6 +1873,148 @@ impl Settings {
             cx.host.play(&crate::sound::chime());
         }
         r.bottom() + a.s(8)
+    }
+
+    fn network(&mut self, cx: &mut Cx, a: &Area, y: i32) -> i32 {
+        let t = cx.theme;
+        let ru = cx.ru;
+        let cfg = cx.cfg.clone();
+        let st = cx.host.netctl().unwrap_or_default();
+        let legacy = cx.host.net();
+        // A row with a value on the right.
+        let value_row = |cx: &mut Cx, y: &mut i32, title: &str, value: &str| {
+            let r = row(cx, a, *y, title, "", &cfg);
+            let px = cx.ui.px(13);
+            let w = cx.f.measure(Weight::Medium, px, value);
+            cx.f.draw_centered_y(
+                cx.c,
+                Weight::Medium,
+                px,
+                r.right() - a.s(18) - w,
+                r.center_y(),
+                value,
+                t.text_dim,
+            );
+            *y = r.bottom() + a.s(8);
+        };
+        let ip = |b: [u8; 4]| format!("{}.{}.{}.{}", b[0], b[1], b[2], b[3]);
+        let mut y = section(cx, a, y, tr(ru, "Проводная сеть", "Wired"));
+        let w = &st.wired;
+        let addr = w.ip.or(legacy.ip);
+        let state = match (w.present || legacy.present, addr) {
+            (_, Some(_)) => tr(ru, "Подключено", "Connected"),
+            (true, None) => tr(ru, "Нет адреса (DHCP)", "No address (DHCP)"),
+            (false, None) => tr(ru, "Сетевая карта не найдена", "No network card"),
+        };
+        value_row(cx, &mut y, tr(ru, "Состояние", "State"), state);
+        if let Some(a4) = addr {
+            value_row(
+                cx,
+                &mut y,
+                tr(ru, "IP-адрес", "IP address"),
+                &format!("{}/{}", ip(a4), w.prefix),
+            );
+            value_row(cx, &mut y, tr(ru, "Шлюз", "Gateway"), &ip(w.gateway));
+            value_row(cx, &mut y, "DNS", &ip(w.dns));
+        }
+        if w.present {
+            let m = w.mac;
+            let mac = format!(
+                "{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
+                m[0], m[1], m[2], m[3], m[4], m[5]
+            );
+            value_row(cx, &mut y, tr(ru, "MAC-адрес", "MAC address"), &mac);
+        }
+        y = section(cx, a, y, "Wi-Fi");
+        let device = match (&st.wifi, st.fake) {
+            (velora_netman::WifiState::None, _) => String::from(tr(ru, "не найден", "not found")),
+            (_, true) => String::from(tr(
+                ru,
+                "тестовый, вымышленные сети",
+                "test, made-up networks",
+            )),
+            _ => st.device.clone(),
+        };
+        value_row(cx, &mut y, tr(ru, "Адаптер", "Adapter"), &device);
+        if let velora_netman::WifiState::Connected(ssid) = &st.wifi {
+            value_row(cx, &mut y, tr(ru, "Подключено к", "Connected to"), ssid);
+        }
+        let mut airplane = st.airplane;
+        if toggle_row(
+            cx,
+            a,
+            &mut y,
+            110,
+            tr(ru, "Режим «в самолёте»", "Airplane mode"),
+            tr(ru, "Выключает Wi-Fi", "Turns Wi-Fi off"),
+            &cfg,
+            &mut airplane,
+        ) {
+            cx.host
+                .net_command(&format!("airplane\t{}\n", airplane as u8));
+        }
+        let mut fake = st.fake;
+        if toggle_row(
+            cx,
+            a,
+            &mut y,
+            111,
+            tr(ru, "Тестовый режим Wi-Fi", "Wi-Fi test mode"),
+            tr(
+                ru,
+                "Вымышленные сети для проверки интерфейса",
+                "Made-up networks to try the interface",
+            ),
+            &cfg,
+            &mut fake,
+        ) {
+            cx.host.net_command(&format!("fake\t{}\n", fake as u8));
+        }
+        if !st.saved.is_empty() {
+            y = section(cx, a, y, tr(ru, "Сохранённые сети", "Saved networks"));
+        }
+        for (i, ssid) in st.saved.iter().enumerate() {
+            let conn = st.wifi == velora_netman::WifiState::Connected(ssid.clone());
+            let r = row(
+                cx,
+                a,
+                y,
+                ssid,
+                if conn {
+                    tr(ru, "Подключено", "Connected")
+                } else {
+                    ""
+                },
+                &cfg,
+            );
+            let bw = a.s(110);
+            let b = Rect::new(r.right() - bw - a.s(12), r.y + a.s(10), bw, r.h - a.s(20));
+            let forget = in_view(cx, a, b, |x| {
+                x.button(
+                    120 + i as u32,
+                    b,
+                    tr(ru, "Забыть", "Forget"),
+                    ButtonKind::Tonal,
+                    None,
+                    None,
+                )
+            });
+            if forget {
+                cx.host.net_command(&format!("forget\t{}\n", ssid));
+                cx.ui.request_redraw();
+            }
+            y = r.bottom() + a.s(8);
+        }
+        note(
+            cx,
+            a,
+            y,
+            tr(
+                ru,
+                "Wi-Fi на реальных картах Intel пока не работает: драйвер находит карту, но загрузка прошивки, поиск сетей и WPA2 не сделаны (NOT IMPLEMENTED). Подключение к сетям проверено только в тестовом режиме.",
+                "Wi-Fi on real Intel cards does not work yet: the driver finds the card, but firmware upload, scanning and WPA2 are not done (NOT IMPLEMENTED). Connecting was tried only in the test mode.",
+            ),
+        )
     }
 
     fn user(&mut self, cx: &mut Cx, a: &Area, y: i32) -> i32 {
