@@ -187,6 +187,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "velora-iwlwifi"
+version = "0.16.0"
+
+[[package]]
 name = "velora-kernel"
 version = "0.16.0"
 dependencies = [
@@ -199,8 +203,10 @@ dependencies = [
  "velora-gpt",
  "velora-hda",
  "velora-input",
+ "velora-iwlwifi",
  "velora-mm",
  "velora-net",
+ "velora-netman",
  "velora-pci",
  "velora-rtc",
  "velora-tar",
@@ -216,6 +222,7 @@ version = "0.16.0"
 dependencies = [
  "velora-gfx",
  "velora-hda",
+ "velora-netman",
  "velora-ui",
 ]
 
@@ -225,6 +232,10 @@ version = "0.16.0"
 
 [[package]]
 name = "velora-net"
+version = "0.16.0"
+
+[[package]]
+name = "velora-netman"
 version = "0.16.0"
 
 [[package]]
