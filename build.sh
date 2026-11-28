@@ -6,6 +6,9 @@
 #   ./build.sh --uitest  -> velora-uitest.iso (normal kernel; the installer
 #                           reports its widgets for tests/qemu_run.py clicks)
 #
+# VELORA_WIFI_FIRMWARE=1 also puts the Intel Wi-Fi firmware into the image
+# (tools/fetch-firmware.sh; about 11 MiB; the driver only checks it, D63).
+#
 # Works on Linux and on Windows (Git Bash). Needs: cargo/rustup, curl,
 # unzip, sha256sum. The Rust toolchain is pinned in rust-toolchain.toml.
 
@@ -99,6 +102,13 @@ FILES=()
 for p in $PROGRAMS; do
     FILES+=(--file "bin/$p=$UBIN/$p:755")
 done
+if [ "${VELORA_WIFI_FIRMWARE:-0}" = 1 ]; then
+    ./tools/fetch-firmware.sh
+    for f in build/firmware/intel/iwlwifi/*.ucode; do
+        FILES+=(--file "lib/firmware/intel/iwlwifi/$(basename "$f")=$f:644")
+    done
+    FILES+=(--file "lib/firmware/intel/iwlwifi/LICENCE.iwlwifi_firmware=docs/licenses/IWLWIFI-FIRMWARE.txt:644")
+fi
 # Pictures in assets/wallpapers appear in Lumi's wallpaper choice (the
 # built-in wallpapers are drawn by Lumi itself).
 for f in assets/wallpapers/*.png; do

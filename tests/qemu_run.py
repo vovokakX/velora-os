@@ -1466,6 +1466,9 @@ def run_lumi(args, work):
                 ("mem", "used"),
                 # The sound card, with the volume Lumi set at login.
                 ("cat /dev/mixer", "device line"),
+                # The network manager in the Wi-Fi test mode.
+                ("echo fake 1 > /dev/netctl; echo connect Cafe Guest > /dev/netctl; cat /dev/netctl",
+                 "connected"),
             ))
             # Plume in its own window from the app menu; Ctrl+X ends it.
             s.keys(["meta_l"])
