@@ -33,6 +33,10 @@ pub enum Icon {
     Speaker,
     /// A speaker with a cross: no sound.
     SpeakerMute,
+    /// An airplane (airplane mode).
+    Plane,
+    /// A network socket (wired network).
+    Ethernet,
     /// Signal arcs: the network.
     Network,
     Power,
@@ -344,6 +348,25 @@ pub fn draw(c: &mut Canvas, icon: Icon, x: i32, y: i32, size: i32, color: Color,
             c.fill_polygon_fx(&pts, color);
             line(c, g.p(16, 9), g.p(22, 15));
             line(c, g.p(22, 9), g.p(16, 15));
+        }
+        Icon::Plane => {
+            line(c, g.p(12, 3), g.p(12, 19));
+            line(c, g.p(3, 14), g.p(12, 9));
+            line(c, g.p(12, 9), g.p(21, 14));
+            line(c, g.p(8, 21), g.p(12, 18));
+            line(c, g.p(12, 18), g.p(16, 21));
+        }
+        Icon::Ethernet => {
+            let pts = [g.p(4, 5), g.p(20, 5), g.p(20, 17), g.p(4, 17)];
+            for i in 0..4 {
+                line(c, pts[i], pts[(i + 1) % 4]);
+            }
+            for x in [8, 12, 16] {
+                line(c, g.p(x, 9), g.p(x, 12));
+            }
+            line(c, g.p(9, 17), g.p(9, 21));
+            line(c, g.p(9, 21), g.p(15, 21));
+            line(c, g.p(15, 21), g.p(15, 17));
         }
         Icon::Network => {
             let (cx, cy) = g.p(12, 19);
