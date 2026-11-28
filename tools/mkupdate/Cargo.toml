@@ -1,0 +1,13 @@
+[package]
+name = "mkupdate"
+description = "Builds and signs the files of a system update"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+velora-update = { path = "../../libc/update" }
+velora-auth = { path = "../../libc/auth" }
+ed25519-dalek = { version = "2.2", default-features = false }

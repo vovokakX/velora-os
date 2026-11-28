@@ -35,6 +35,24 @@ jobs:
           sha256sum velora.iso > velora.iso.sha256
           sha256sum velora-usb.img > velora-usb.img.sha256
 
+      # The update for `velora update` (D64). The private key exists only in
+      # the secret; mkupdate refuses a key that does not match the public
+      # key built into the system (keys/velora-release.pub).
+      - name: Build and sign the system update
+        env:
+          VELORA_SIGNING_KEY: ${{ secrets.VELORA_SIGNING_KEY }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          test -n "$VELORA_SIGNING_KEY" || { echo "secret VELORA_SIGNING_KEY is not set"; exit 1; }
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          test "v$version" = "$TAG" || { echo "tag $TAG does not match the version $version in Cargo.toml"; exit 1; }
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$VELORA_SIGNING_KEY" > "$key"
+          cargo run -q --release -p mkupdate -- --key "$key" \
+            --expect-public "$(cat keys/velora-release.pub)" --version "$version" \
+            --kernel build/velora-release-stripped.elf --system build/initramfs.tar --out update
+
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -42,5 +60,7 @@ jobs:
         run: |
           notes="docs/releases/${TAG}.md"
           test -f "$notes" || { echo "missing $notes"; exit 1; }
-          gh release create "$TAG" velora.iso velora.iso.sha256 velora-usb.img velora-usb.img.sha256 -R "$GITHUB_REPOSITORY" \
+          gh release create "$TAG" velora.iso velora.iso.sha256 velora-usb.img velora-usb.img.sha256 \
+            update/velora update/system.tar update/velora-update.manifest \
+            update/velora-update.manifest.sig update/velora-update.sha256 -R "$GITHUB_REPOSITORY" \
             --title "Velora OS ${TAG}" --notes-file "$notes"

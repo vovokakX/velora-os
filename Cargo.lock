@@ -199,6 +199,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mkupdate"
+version = "0.16.0"
+dependencies = [
+ "ed25519-dalek",
+ "velora-auth",
+ "velora-update",
+]
+
+[[package]]
 name = "mkusb"
 version = "0.16.0"
 dependencies = [
