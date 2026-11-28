@@ -151,7 +151,8 @@ cargo run -q -p mkiso --release -- \
     --file "licenses/spleen.txt=docs/licenses/SPLEEN.txt" \
     --file "licenses/inter.txt=docs/licenses/INTER.txt" \
     --file "licenses/jetbrains.txt=docs/licenses/JETBRAINS-MONO.txt" \
-    --file "licenses/crates.txt=docs/licenses/RUST-CRATES.txt"
+    --file "licenses/crates.txt=docs/licenses/RUST-CRATES.txt" \
+    --file "licenses/tls.txt=docs/licenses/TLS-CRATES.txt"
 
 # 6. Image for USB drives (release build only): GPT + FAT32 EFI partition.
 if [ "$OUT" = "velora.iso" ]; then
@@ -168,7 +169,8 @@ if [ "$OUT" = "velora.iso" ]; then
         --file "licenses/spleen.txt=docs/licenses/SPLEEN.txt" \
         --file "licenses/inter.txt=docs/licenses/INTER.txt" \
         --file "licenses/jetbrains.txt=docs/licenses/JETBRAINS-MONO.txt" \
-        --file "licenses/crates.txt=docs/licenses/RUST-CRATES.txt"
+        --file "licenses/crates.txt=docs/licenses/RUST-CRATES.txt" \
+        --file "licenses/tls.txt=docs/licenses/TLS-CRATES.txt"
 fi
 
 echo "==> done: $OUT"

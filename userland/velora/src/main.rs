@@ -3,6 +3,8 @@
 //! - `velora update [--yes]`: checks the latest release on GitHub, shows
 //!   its version and changes, asks, downloads, checks the signature and
 //!   SHA-256, installs into the free slot.
+//! - `velora update --check`: only shows the latest release (also in the
+//!   Live system).
 //! - `velora update --from DIR [--yes]`: the same from the files of a
 //!   release in DIR (a USB drive, a machine without network).
 //! - `velora back --list`: versions to go back to.
@@ -53,6 +55,7 @@ fn t<'a>(ru: &'a str, en: &'a str) -> &'a str {
 
 fn usage() -> i32 {
     eprintln!("usage: velora update [--from DIR] [--yes]");
+    eprintln!("       velora update --check");
     eprintln!("       velora back --list");
     eprintln!("       velora back VERSION [--yes]");
     2
@@ -78,6 +81,7 @@ fn main() -> i32 {
     let r = match (args.get(1), words.as_slice(), from) {
         (Some("update"), [], Some(Some(dir))) => update_from(dir, yes),
         (_, _, Some(None)) => return usage(),
+        (Some("update"), [], None) if rest.contains(&"--check") => check(),
         (Some("update"), [], None) => update(yes),
         (Some("back"), [], None) if rest.contains(&"--list") => list(),
         (Some("back"), [v], None) => match Version::parse(v) {
@@ -396,6 +400,31 @@ fn update_from(dir: &str, yes: bool) -> Result<(), String> {
             "Обновление установлено. Рекомендуется перезагрузка.",
             "The update is installed. A restart is recommended."
         )
+    );
+    Ok(())
+}
+
+fn running_version() -> Result<Version, String> {
+    let info = process::sysinfo().map_err(|e| ferr("sysinfo", e))?;
+    Version::parse(process::field_str(&info.version))
+        .ok_or_else(|| "unknown system version".to_string())
+}
+
+fn check() -> Result<(), String> {
+    let now = running_version()?;
+    println!("{}", t("Проверка обновлений...", "Checking for updates..."));
+    let rel = fetch_release(&release::latest_path())?;
+    println!(
+        "{} {}, {} {}{}",
+        t("Последний релиз:", "Latest release:"),
+        rel.version,
+        t("сейчас", "now"),
+        now,
+        if rel.version > now {
+            t(" (есть обновление)", " (an update is available)")
+        } else {
+            ""
+        }
     );
     Ok(())
 }

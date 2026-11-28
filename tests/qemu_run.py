@@ -599,6 +599,8 @@ def run(args):
     with tempfile.TemporaryDirectory() as work:
         if args.mode == "install":
             return run_install(args, work)
+        if args.mode == "update":
+            return run_update(args, work)
         if args.mode == "gui":
             return run_gui(args, work)
         if args.mode == "clicks":
@@ -1791,6 +1793,123 @@ def run_fps(args, work):
     return r
 
 
+UPDATE_MARKER = "slot system files 7f3a"
+
+
+def make_update_stick(work):
+    """A USB drive with a system update in update/: this build's kernel and
+    initramfs plus a marker file, signed with a throwaway key (D64).
+    Returns (image, public key in hex)."""
+    import shutil
+    import tarfile
+    system = os.path.join(work, "system.tar")
+    shutil.copyfile(os.path.join("build", "initramfs.tar"), system)
+    marker = os.path.join(work, "update-test.txt")
+    with open(marker, "w", newline="\n") as f:
+        f.write(UPDATE_MARKER + "\n")
+    with tarfile.open(system, "a", format=tarfile.USTAR_FORMAT) as t:
+        t.add(marker, arcname="usr/share/velora/update-test.txt")
+    key = os.path.join(work, "test-key.pem")
+    tool = ["cargo", "run", "-q", "--release", "-p", "mkupdate", "--"]
+    subprocess.run(tool + ["--new-test-key", key], check=True)
+    public = subprocess.run(tool + ["--public", key], check=True, capture_output=True,
+                            text=True).stdout.strip()
+    out = os.path.join(work, "update")
+    subprocess.run(tool + ["--key", key, "--version", "0.99.0", "--kernel",
+                           os.path.join("build", "velora-release-stripped.elf"),
+                           "--system", system, "--out", out], check=True, stdout=subprocess.DEVNULL)
+    files = []
+    for name in sorted(os.listdir(out)):
+        files += ["--file", "update/%s=%s" % (name, os.path.join(out, name))]
+    path = os.path.join(work, "update-stick.img")
+    subprocess.run(["cargo", "run", "-q", "--release", "-p", "mkusb", "--", "--out", path,
+                    "--size-mib", "48"] + files, check=True, stdout=subprocess.DEVNULL)
+    return path, public
+
+
+def update_step1(proc, reader, monitor, deadline):
+    """Live system: install unattended."""
+    s = Session(proc, reader, monitor, deadline)
+    try:
+        choose_live(s)
+        login(s, "root", "velora", "root@velora")
+        s.run("velora update", "Live", exact=False)
+        s.type("SETUP_ROOT_PASSWORD=rootpw1 SETUP_USER_PASSWORD=annapw1 "
+               "velora-setup --auto --disk vd0 --user anna --yes --console\n")
+        if not s.wait("Installation complete.", timeout=300):
+            raise AssertionError("installation did not complete")
+        s.type("shutdown\n")
+        wait_exit(proc)
+    except AssertionError as e:
+        return fail(str(e))
+    return 0
+
+
+def update_step2(public):
+    def check(proc, reader, monitor, deadline):
+        """Installed system: refuse an update signed by an unknown key, then
+        trust the key and install it from the USB drive."""
+        s = Session(proc, reader, monitor, deadline)
+        try:
+            assert s.wait("root: VeloraFS on vd0p2"), "root was not mounted from the disk"
+            login(s, "root", "rootpw1", "root@velora")
+            s.run("echo kept-across-update > /root/note.txt; ls /mnt", "usb0p1")
+            s.type("velora update --from /mnt/usb0p1/update --yes\n")
+            assert s.wait("подпись обновления неверна"), "an update with an unknown key was not refused"
+            print("qemu_run: update signed by an unknown key refused")
+            s.run("cat /mnt/vd0p1/boot/limine.conf", "path: boot():/boot/velora")
+            s.type("echo %s > /etc/velora/update-keys; velora update --from /mnt/usb0p1/update --yes\n"
+                   % public)
+            assert s.wait("Обновление установлено. Рекомендуется перезагрузка.", timeout=180), \
+                "the update was not installed"
+            print("qemu_run: update installed into slot a")
+            s.run("cat /mnt/vd0p1/boot/limine.conf", "Velora OS 0.99.0")
+            s.type("shutdown\n")
+            wait_exit(proc)
+        except AssertionError as e:
+            return fail(str(e))
+        return 0
+    return check
+
+
+def update_step3(proc, reader, monitor, deadline):
+    """The updated system boots from slot a; user files stay."""
+    s = Session(proc, reader, monitor, deadline)
+    try:
+        assert s.wait("system files from slot a"), "the system did not boot from slot a"
+        login(s, "root", "rootpw1", "root@velora")
+        s.run("cat /usr/share/velora/update-test.txt", UPDATE_MARKER, exact=True)
+        s.run("cat /root/note.txt", "kept-across-update", exact=True)
+        s.run("velora back --list", "(на диске)")
+        s.type("shutdown\n")
+        wait_exit(proc)
+    except AssertionError as e:
+        return fail(str(e))
+    return 0
+
+
+def run_update(args, work):
+    args.timeout = max(args.timeout, 300.0)
+    disk = os.path.join(work, "install.img")
+    with open(disk, "wb") as f:
+        f.truncate(INSTALL_DISK_SIZE)
+    stick, public = make_update_stick(work)
+    disks = {"install": disk}
+    base = args.log.replace(".log", "")
+    steps = [
+        ("installation from the ISO", update_step1, args.iso, None),
+        ("update from a USB drive", update_step2(public), None, usb_args(stick)),
+        ("boot from the new slot", update_step3, None, None),
+    ]
+    for n, (what, check, iso, extra) in enumerate(steps, 1):
+        print("qemu_run: update test, step %d of 3: %s" % (n, what))
+        result = run_once(args, work, disks, "%s-%d.log" % (base, n), check, iso=iso, extra=extra)
+        if result != 0:
+            return result
+    print("qemu_run: PASS (signed update installed into a slot and booted)")
+    return 0
+
+
 def run_install(args, work):
     disk = os.path.join(work, "install.img")
     with open(disk, "wb") as f:
@@ -2097,7 +2216,7 @@ def check_boot(proc, reader, monitor, deadline, max_seconds):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("mode", choices=["ktest", "boot", "install", "net", "usb", "gui", "clicks", "fps", "lumi", "lumiperf"])
+    p.add_argument("mode", choices=["ktest", "boot", "install", "update", "net", "usb", "gui", "clicks", "fps", "lumi", "lumiperf"])
     p.add_argument("--resolution", default="1280x720", help="screen size for the gui mode")
     p.add_argument("--disk-type", choices=["virtio", "sata", "nvme"], default="virtio",
                    help="how the install disk is connected (gui mode)")
