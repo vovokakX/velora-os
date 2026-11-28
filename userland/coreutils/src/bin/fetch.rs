@@ -69,6 +69,10 @@ fn main() -> i32 {
         return usage();
     };
     let mut url = match Url::parse(target) {
+        Ok(u) if u.https => {
+            eprintln!("fetch: {}: only http:// is supported (no TLS)", target);
+            return 2;
+        }
         Ok(u) => u,
         Err(UrlError::Unsupported) => {
             eprintln!("fetch: {}: only http:// is supported (no TLS)", target);
@@ -93,8 +97,8 @@ fn main() -> i32 {
                 break (resp, body);
             };
             url = match url.join(loc) {
-                Ok(u) => u,
-                Err(_) => {
+                Ok(u) if !u.https => u,
+                _ => {
                     eprintln!("fetch: redirect to an unsupported URL: {}", loc);
                     return 1;
                 }

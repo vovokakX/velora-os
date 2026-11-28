@@ -1,7 +1,7 @@
 //! HTTP/1.x client logic without I/O, for `fetch`: URL parsing, the
 //! request, the response head and the body (whole, by Content-Length or
-//! chunked). Only `http://`; `https://` needs TLS, which Velora does not
-//! have.
+//! chunked). `https://` URLs are parsed too; the TLS itself is the
+//! caller's (`velora update` uses rustls, D64).
 
 #![cfg_attr(not(test), no_std)]
 
@@ -15,25 +15,29 @@ use alloc::vec::Vec;
 pub struct Url {
     pub host: String,
     pub port: u16,
+    /// `https://`: the connection needs TLS.
+    pub https: bool,
     /// Path with the query, starting with '/'.
     pub path: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UrlError {
-    /// `https://` and other schemes.
+    /// Schemes other than `http://` and `https://`.
     Unsupported,
     Invalid,
 }
 
 impl Url {
     pub fn parse(s: &str) -> Result<Url, UrlError> {
-        let rest = if let Some(r) = s.strip_prefix("http://") {
-            r
+        let (rest, https) = if let Some(r) = s.strip_prefix("http://") {
+            (r, false)
+        } else if let Some(r) = s.strip_prefix("https://") {
+            (r, true)
         } else if s.contains("://") {
             return Err(UrlError::Unsupported);
         } else {
-            s
+            (s, false)
         };
         let (authority, path) = match rest.find(['/', '?']) {
             Some(i) => (&rest[..i], &rest[i..]),
@@ -48,7 +52,7 @@ impl Url {
         let authority = authority.rsplit('@').next().unwrap_or("");
         let (host, port) = match authority.rsplit_once(':') {
             Some((h, p)) => (h, p.parse::<u16>().map_err(|_| UrlError::Invalid)?),
-            None => (authority, 80),
+            None => (authority, if https { 443 } else { 80 }),
         };
         if host.is_empty() || port == 0 || host.contains(|c: char| c.is_whitespace()) {
             return Err(UrlError::Invalid);
@@ -56,6 +60,7 @@ impl Url {
         Ok(Url {
             host: host.to_string(),
             port,
+            https,
             path,
         })
     }
@@ -74,13 +79,14 @@ impl Url {
         Ok(Url {
             host: self.host.clone(),
             port: self.port,
+            https: self.https,
             path,
         })
     }
 
     /// The Host header value.
     pub fn host_header(&self) -> String {
-        if self.port == 80 {
+        if self.port == if self.https { 443 } else { 80 } {
             self.host.clone()
         } else {
             format!("{}:{}", self.host, self.port)
@@ -217,6 +223,7 @@ mod tests {
             Url {
                 host: "example.com".into(),
                 port: 80,
+                https: false,
                 path: "/a/b?x=1".into()
             }
         );
@@ -227,10 +234,10 @@ mod tests {
         );
         assert_eq!(u.host_header(), "10.0.2.2:8080");
         assert_eq!(Url::parse("http://h?q").unwrap().path, "/?q");
-        assert_eq!(
-            Url::parse("https://example.com/"),
-            Err(UrlError::Unsupported)
-        );
+        let s = Url::parse("https://example.com/a").unwrap();
+        assert!(s.https && s.port == 443 && s.host_header() == "example.com");
+        assert!(s.join("/b").unwrap().https);
+        assert_eq!(Url::parse("ftp://example.com/"), Err(UrlError::Unsupported));
         assert_eq!(Url::parse("http://:80/"), Err(UrlError::Invalid));
         assert_eq!(Url::parse("http://h:99999/"), Err(UrlError::Invalid));
     }
