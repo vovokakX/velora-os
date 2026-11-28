@@ -1869,3 +1869,73 @@ in the WAV file QEMU writes (`-audiodev wav`, `hda-output`: WAV has no
 input). NOT IMPLEMENTED: recording (microphone), headphone jack detection,
 HDMI, several programs at once (samples follow each other, no mixing),
 other rates.
+
+## D63. Служба сети, Wi-Fi и /dev/netctl / The network manager, Wi-Fi and /dev/netctl
+
+**2026-11-28**
+
+**RU.** Служба управления сетью живёт в ядре: логика — crate `kernel/netman`
+(`velora-netman`, тесты на хосте), привязка — `kernel/src/netman.rs`.
+Программы видят её как текст `/dev/netctl`: чтение — строки `wired`,
+`wifi`, `airplane`, `net` (найденные сети: сигнал, защищена ли, сохранена
+ли, имя), `saved`, `error`, поля через табуляцию (имена сетей могут
+содержать пробелы); запись — команды `scan`, `connect<TAB>SSID<TAB>ПАРОЛЬ`
+(пустой пароль — сохранённый), `disconnect`, `forget<TAB>SSID`,
+`airplane<TAB>0|1`, `fake<TAB>0|1`; без табуляции можно писать через
+пробел (`fake 1`). Пароли из `/dev/netctl` не читаются. Сохранённые сети —
+`/etc/velora/wifi.conf` (0600, только root); файл пишет отдельный поток
+ядра, потому что запись в устройство идёт под блокировкой VFS. При запуске
+и после выключения режима «в самолёте» служба подключается к самой сильной
+сохранённой сети. Карта Wi-Fi — интерфейс `Radio`. `FakeRadio` даёт пять
+вымышленных сетей (две с паролем, две открытые, одна не принимает
+никакого пароля) — тестовый режим для интерфейса, потому что в QEMU нет
+Wi-Fi. Карты Intel (`drivers/iwlwifi`, `velora-iwlwifi`: PCI-коды
+7265…AX210, имена файлов прошивки, разбор формата TLV с тестом на
+настоящем файле по `VELORA_IWL_FW`) находятся, будятся и сбрасываются;
+прошивку можно положить в образ (`VELORA_WIFI_FIRMWARE=1`, проверка
+SHA-256, лицензия Intel разрешает распространение). NOT IMPLEMENTED:
+загрузка прошивки в карту, команды 802.11, WPA2 (готовой проверенной
+библиотеки WPA2 для no_std нет, писать рукопожатие самим без железа для
+проверки не стали); на железе ничего из Wi-Fi не проверено. Lumi: кнопка
+сети на панели открывает окошко как в Windows — проводная сеть, список
+Wi-Fi с уровнем сигнала и замком у защищённых, подключение с вводом
+пароля в самом окошке, «Отключиться», «Забыть», «в самолёте»; значок на
+панели — Wi-Fi с уровнем сигнала, разъём для проводной сети или самолёт.
+Раздел «Сеть» в Настройках: проводная сеть (состояние, IP-адрес с маской,
+шлюз, DNS, MAC), адаптер Wi-Fi, «в самолёте», тестовый режим, сохранённые
+сети с кнопкой «Забыть». Строки боковой панели Настроек получили свои id
+(600 и выше): с 11 разделами id 20 совпал с элементом страницы
+«Оформление», и их общая анимация не заканчивалась.
+
+**EN.** The network manager lives in the kernel: the logic is the
+`kernel/netman` crate (`velora-netman`, host tests), the glue is
+`kernel/src/netman.rs`. Programs see it as the text of `/dev/netctl`:
+reading gives `wired`, `wifi`, `airplane`, `net` (networks found: signal,
+protected, saved, name), `saved` and `error` lines with tab-separated
+fields (network names may contain spaces); writing takes `scan`,
+`connect<TAB>SSID<TAB>PASSWORD` (an empty password uses the saved one),
+`disconnect`, `forget<TAB>SSID`, `airplane<TAB>0|1`, `fake<TAB>0|1`;
+without tabs a space works (`fake 1`). Passwords are never shown by
+`/dev/netctl`. Saved networks are `/etc/velora/wifi.conf` (0600, root
+only); a kernel thread writes the file because a device write runs under
+the VFS lock. At start-up and when airplane mode ends the manager joins
+the strongest saved network. A Wi-Fi card is the `Radio` interface.
+`FakeRadio` has five made-up networks (two with a password, two open, one
+that accepts no password): the test mode for the interface, since QEMU has
+no Wi-Fi. Intel cards (`drivers/iwlwifi`, `velora-iwlwifi`: PCI ids of
+7265…AX210, firmware file names, the TLV format with a test on a real file
+through `VELORA_IWL_FW`) are found, woken and reset; the firmware can go
+into the image (`VELORA_WIFI_FIRMWARE=1`, SHA-256 checked, Intel's licence
+allows redistribution). NOT IMPLEMENTED: uploading the firmware to the
+card, 802.11 commands, WPA2 (there is no tested WPA2 library for no_std,
+and writing the handshake without hardware to try it was not done);
+nothing of Wi-Fi was tried on hardware. Lumi: the network button of the
+panel opens a window as in Windows — the wired network, Wi-Fi networks
+with their signal and a lock on protected ones, connecting with the
+password typed in the window, Disconnect, Forget, airplane mode; the panel
+icon is Wi-Fi with the signal, a socket for the wired network, or a plane.
+The Network page of Settings: the wired network (state, IP address with
+the mask, gateway, DNS, MAC), the Wi-Fi adapter, airplane mode, the test
+mode, saved networks with Forget. The rows of the Settings sidebar got ids
+of their own (600 and up): with 11 pages id 20 matched a widget of the
+Appearance page, and their shared animation never ended.

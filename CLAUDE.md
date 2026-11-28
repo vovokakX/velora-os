@@ -196,6 +196,23 @@ Midnight (контраст текста не ниже 4.5:1 проверяет �
   `hda-output` с `-audiodev wav`; ktest проверяет на хосте тон 440 Гц в WAV
   (`check_audio`). `tools/run-qemu.sh` — `hda-duplex` с `dsound` в Windows
   (в Linux `VELORA_AUDIO`, по умолчанию `pa`).
+- Сеть и Wi-Fi (ветка `net-manager`, D63): служба в ядре — crate
+  `kernel/netman` (`velora-netman`, `Manager`, `Radio`, `FakeRadio`,
+  `Status`) и `kernel/src/netman.rs`; текст `/dev/netctl` (поля через
+  табуляцию; команды `scan`, `connect`, `disconnect`, `forget`,
+  `airplane`, `fake`); сохранённые сети — `/etc/velora/wifi.conf`
+  (пишет поток `netman`). Тестовый режим — `velora.wifi=fake` или
+  `echo fake 1 > /dev/netctl` (пароли: Velora Home — velora123, Lumi
+  Office — lumi2026). Карты Intel — `drivers/iwlwifi` и
+  `kernel/src/drivers/iwlwifi.rs`: находятся и сбрасываются; загрузка
+  прошивки, 802.11 и WPA2 — NOT IMPLEMENTED, на железе не проверено
+  (`docs/hardware-compat.md`). Прошивка в образ — `VELORA_WIFI_FIRMWARE=1
+  ./build.sh` (`tools/fetch-firmware.sh`). Lumi: окошко сети
+  (`lumi/src/netpop.rs`, тест `the_network_window_connects_to_wifi`,
+  `Desktop::network_rows`/`network_button`), раздел «Сеть» в Настройках.
+  Снимки окошек звука и сети — пример `screens`, кадры 23–26. Id строк
+  боковой панели Настроек — 600 и выше (раньше 10 + i совпадал с id
+  страниц).
 - Снимки: `docs/design/lumi-screens/1920x1080/08`, `12`–`22`; PPM из
   примера `screens` переводятся в PNG функцией `write_png` из
   `tests/qemu_run.py`.
@@ -222,7 +239,7 @@ ping, TCP с хостом), `usb` (загрузка `velora-usb.img` как USB-
 наведение, смена экранов; проверяет MSI-X и частоту чтения указателя,
 `--xhci-polled` — опрос без MSI).
 ktest после каждой загрузки читает на хосте журнал паники
-(`velora-fsck --cat`). Решения D1–D62. Тест `lumi` (Live-образ, пункт 3:
+(`velora-fsck --cat`). Решения D1–D63. Тест `lumi` (Live-образ, пункт 3:
 вход, меню по Super, терминал, Plume, журнал Lumi, перезапуск Lumi после
 падения, кнопка питания; снимки в
 `build/logs/lumi-*.png`, вывод команд терминала проверяется через
