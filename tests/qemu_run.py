@@ -1457,7 +1457,8 @@ def last_areas(reader):
 def run_lumi(args, work):
     """The Live system with the Lumi desktop (key 3 in the start menu):
     the login screen, the app menu, a terminal running vsh (also reading
-    /dev/mixer of the Intel HDA card), Plume,
+    /dev/mixer of the Intel HDA card), velofetch with its logo as a
+    picture, Plume,
     /var/log/lumi.log, Lumi started again after a crash, the power
     button. Prints Lumi's memory use at the login screen and on the empty
     desktop; screenshots go to build/logs/lumi-*.png."""
@@ -1501,6 +1502,12 @@ def run_lumi(args, work):
             s.keys(["ctrl-alt-t"])
             assert s.wait("lumi: open ", timeout=30), "Ctrl+Alt+T did not open a terminal"
             time.sleep(2.0)
+            # velofetch shows the logo as a picture in Lumi's terminal too.
+            s.type("velofetch\n")
+            assert s.wait("lumi: terminal image", timeout=30), \
+                "velofetch showed no image in the terminal (ASCII logo?)"
+            lumi_shot(reader, monitor, "velofetch")
+            s.type("clear\n")
             s.type("cat /var/log/lumi.log > /dev/console\n")
             assert s.wait("UTC lumi: session user", timeout=30), "no session line in /var/log/lumi.log"
             s.type("ps > /dev/console\n")

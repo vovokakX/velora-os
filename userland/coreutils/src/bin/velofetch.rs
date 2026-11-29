@@ -1,10 +1,11 @@
 //! velofetch: a system summary next to the Velora logo.
 //!
-//! On the screen console the logo is the image from `assets/`, sent with
-//! the Kitty graphics protocol and scaled to the height of the summary in
-//! pixels of the current font. Without graphics (output to a file or a
-//! pipe, a console without a screen, a terminal that does not answer the
-//! graphics query, `--ascii`) the logo is ASCII art.
+//! On the screen console and in Lumi's terminal the logo is the image
+//! from `assets/`, sent with the Kitty graphics protocol and scaled to the
+//! height of the summary in pixels of the terminal's font. Without
+//! graphics (output to a file or a pipe, a console without a screen, a
+//! terminal that does not answer the graphics query or gives no cell
+//! size, `--ascii`) the logo is ASCII art.
 
 #![no_std]
 #![no_main]
@@ -147,8 +148,9 @@ fn main() -> i32 {
 }
 
 /// The cell size in pixels if the terminal can show images: both input
-/// and output are the console, the console has a screen, and it answers
-/// the Kitty graphics query.
+/// and output are the console or a pseudo-terminal (Lumi's terminal), it
+/// knows its cell size in pixels, and it answers the Kitty graphics
+/// query.
 fn graphics_cell() -> Option<(usize, usize)> {
     if !term::is_console(0) || !term::is_console(1) {
         return None;
