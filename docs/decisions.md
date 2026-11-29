@@ -1939,3 +1939,102 @@ the mask, gateway, DNS, MAC), the Wi-Fi adapter, airplane mode, the test
 mode, saved networks with Forget. The rows of the Settings sidebar got ids
 of their own (600 and up): with 11 pages id 20 matched a widget of the
 Appearance page, and their shared animation never ended.
+
+## D64. Обновление системы: слоты, подпись, TLS / System updates: slots, signatures, TLS
+
+**2026-11-29**
+
+**RU.** `velora update` ставит новую версию с GitHub Releases, `velora back`
+возвращает прежнюю. Логика без ввода-вывода — crate `libc/update`
+(`velora-update`, тесты на хосте), программа — `userland/velora`.
+
+- Слоты. На ESP две папки, `/boot/a` и `/boot/b`; в каждой ядро `velora` и
+  `system.tar` (initramfs релиза). Запись меню загрузки с `velora.slot=X`
+  загружает `system.tar` модулем, и ядро монтирует его `bin` и `usr`
+  только для чтения поверх корня на диске (`TarFs::under`). `/etc`,
+  `/home`, `/root`, `/var` остаются на диске: обновление не трогает файлы
+  и настройки пользователя. Слот загрузки программы читают из
+  `/dev/cmdline`. Система, установленная до слотов (ядро в `/boot/velora`),
+  при первом обновлении получает слот `a`, а старая запись становится
+  предыдущей.
+- Атомарность. `/boot/limine.conf` всегда ровно 512 байт (один сектор,
+  дополнен комментарием) и пишется на месте; меню короче (от установщика)
+  сначала дополняется до 512 байт — при обрыве в файле остаётся старое
+  меню. Порядок: меню без записи целевого слота → файлы слота → sync,
+  чтение с диска и сверка SHA-256 → меню с новым слотом первым и текущей
+  системой второй. Тест на хосте обрывает питание после каждой записи на
+  FAT32 (`MemDisk` с кешем записи): меню всегда читается и называет только
+  целые файлы. Если новое ядро не загружается, предыдущая версия
+  выбирается в меню (тайм-аут 1 с при двух записях); NOT IMPLEMENTED:
+  автоматического возврата нет — Limine не умеет считать попытки.
+- Подпись. Релиз содержит `velora`, `system.tar`, `velora-update.manifest`
+  (версия, SHA-256 и размер файлов) и его подпись ed25519
+  `velora-update.manifest.sig`. Открытый ключ встроен
+  (`keys/velora-release.pub`), закрытый — только в секрете
+  `VELORA_SIGNING_KEY`. `release.yml` подписывает `tools/mkupdate`; он
+  отказывается, если ключ из секрета не совпадает со встроенным открытым.
+  Неподписанное или с неверной подписью не ставится; файлы сверяются с
+  манифестом до записи и после. Root может доверить свои ключи в
+  `/etc/velora/update-keys` (файл root, без записи для других): для своих
+  сборок и теста QEMU; это не ослабляет защиту — root и так может заменить
+  ядро.
+- TLS. rustls 0.23 с поставщиком RustCrypto на чистом Rust
+  (`rustls-rustcrypto`, alpha без аудита; C-компилятора для ring нет, а его
+  установка — изменение системы), корни Mozilla (`webpki-roots`), часы
+  системы, случайные числа из `getrandom` ядра. API без std —
+  `UnbufferedClientConnection`. Крейты RustCrypto собираются с
+  программными реализациями (`--cfg *_force_soft`,
+  `curve25519_dalek_backend="serial"` в RUSTFLAGS программ): у цели нет SIMD.
+- Команды: `velora update [--yes]`, `--check`, `--from DIR` (файлы релиза
+  с флешки), `velora back --list`, `velora back ВЕРСИЯ` (из слота на диске
+  или скачать). Тест QEMU `update`: установка, отказ для чужого ключа,
+  обновление с флешки, загрузка из слота `a`, файлы пользователя на месте.
+
+**EN.** `velora update` installs a new version from GitHub Releases and
+`velora back` returns to an earlier one. The logic without I/O is the
+`libc/update` crate (`velora-update`, host tests); the program is
+`userland/velora`.
+
+- Slots: the ESP holds `/boot/a` and `/boot/b`, each with the kernel
+  `velora` and `system.tar` (the release's initramfs). A menu entry with
+  `velora.slot=X` loads `system.tar` as a module and the kernel mounts its
+  `bin` and `usr` read-only over the root on disk (`TarFs::under`). `/etc`,
+  `/home`, `/root` and `/var` stay on the disk, so updates do not touch the
+  user's files and settings. Programs read the boot slot from
+  `/dev/cmdline`. A system installed before slots (kernel at
+  `/boot/velora`) gets slot `a` on its first update and its old entry
+  becomes the previous one.
+- Atomicity: `/boot/limine.conf` is always exactly 512 bytes (one sector,
+  padded with a comment) and is written in place; a shorter menu (from the
+  installer) is first padded to 512 bytes, so a cut leaves the old menu.
+  Order: the menu without the target slot's entry, the slot's files, sync,
+  reading back and checking SHA-256, then the menu with the new slot first
+  and the running system second. A host test cuts the power after every
+  write on FAT32 (`MemDisk` with a write cache): the menu always reads and
+  names only complete files. If a new kernel does not boot, the previous
+  version is chosen in the menu (1 s timeout with two entries); NOT
+  IMPLEMENTED: no automatic fallback, Limine cannot count attempts.
+- Signatures: a release carries `velora`, `system.tar`,
+  `velora-update.manifest` (the version, SHA-256 and size of the files) and
+  its ed25519 signature `velora-update.manifest.sig`. The public key is
+  built in (`keys/velora-release.pub`); the private key exists only in the
+  secret `VELORA_SIGNING_KEY`. `release.yml` signs with `tools/mkupdate`,
+  which refuses a secret that does not match the built-in public key.
+  Nothing unsigned or wrongly signed is installed; files are checked
+  against the manifest before and after writing. Root may trust own keys in
+  `/etc/velora/update-keys` (owned by root, not writable by others) for own
+  builds and the QEMU test; this does not weaken anything, as root can
+  replace the kernel anyway.
+- TLS: rustls 0.23 with the pure-Rust RustCrypto provider
+  (`rustls-rustcrypto`, an alpha without an audit; there is no C compiler
+  for ring and installing one would change the system), Mozilla roots
+  (`webpki-roots`), the system clock and the kernel's `getrandom`. The
+  no-std API is `UnbufferedClientConnection`. The RustCrypto crates use
+  their software backends (`--cfg *_force_soft`,
+  `curve25519_dalek_backend="serial"` in the programs' RUSTFLAGS): the
+  target has no SIMD.
+- Commands: `velora update [--yes]`, `--check`, `--from DIR` (a release's
+  files on a USB drive), `velora back --list`, `velora back VERSION` (from
+  the slot on the disk or downloaded). QEMU test `update`: installation,
+  refusal of an unknown key, the update from a USB drive, boot from slot
+  `a`, the user's files kept.

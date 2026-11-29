@@ -196,6 +196,18 @@ Midnight (контраст текста не ниже 4.5:1 проверяет �
   `hda-output` с `-audiodev wav`; ktest проверяет на хосте тон 440 Гц в WAV
   (`check_audio`). `tools/run-qemu.sh` — `hda-duplex` с `dsound` в Windows
   (в Linux `VELORA_AUDIO`, по умолчанию `pa`).
+- Обновление системы (ветка `velora-update`, D64): `velora update`
+  (`--check`, `--from DIR`, `--yes`), `velora back --list`, `velora back
+  ВЕРСИЯ`. Логика — `libc/update` (`velora-update`: релизы GitHub,
+  подписанный манифест, меню из двух записей в одном секторе, порядок
+  записи; тест с обрывом питания после каждой записи), программа —
+  `userland/velora` (rustls + RustCrypto, флаги `--cfg *_force_soft` в
+  RUSTFLAGS программ). Слоты `/boot/a|b/{velora,system.tar}` на ESP; ядро с
+  `velora.slot=X` монтирует `bin` и `usr` из `system.tar`; `/dev/cmdline`.
+  Открытый ключ — `keys/velora-release.pub`, закрытый только в секрете
+  `VELORA_SIGNING_KEY`; `tools/mkupdate` подписывает в `release.yml` и
+  проверяет, что ключ совпадает. Свои ключи root — `/etc/velora/update-keys`.
+  Тест QEMU `update`. Лицензии TLS — `docs/licenses/TLS-CRATES.txt`.
 - Сеть и Wi-Fi (ветка `net-manager`, D63): служба в ядре — crate
   `kernel/netman` (`velora-netman`, `Manager`, `Radio`, `FakeRadio`,
   `Status`) и `kernel/src/netman.rs`; текст `/dev/netctl` (поля через
@@ -239,7 +251,7 @@ ping, TCP с хостом), `usb` (загрузка `velora-usb.img` как USB-
 наведение, смена экранов; проверяет MSI-X и частоту чтения указателя,
 `--xhci-polled` — опрос без MSI).
 ktest после каждой загрузки читает на хосте журнал паники
-(`velora-fsck --cat`). Решения D1–D63. Тест `lumi` (Live-образ, пункт 3:
+(`velora-fsck --cat`). Решения D1–D64. Тест `lumi` (Live-образ, пункт 3:
 вход, меню по Super, терминал, Plume, журнал Lumi, перезапуск Lumi после
 падения, кнопка питания; снимки в
 `build/logs/lumi-*.png`, вывод команд терминала проверяется через
@@ -379,6 +391,7 @@ python tests/qemu_run.py ktest --timestamps   # один прогон тесто
 python tests/qemu_run.py boot                 # загрузка, вход, сценарий команд, shutdown
 python tests/qemu_run.py net                  # DHCP, ping, TCP с сервером на хосте
 python tests/qemu_run.py install              # установка, загрузка с диска, файлы сохраняются
+python tests/qemu_run.py update               # установка, подписанное обновление с флешки, загрузка из слота
 python tests/qemu_run.py lumi                 # Lumi: вход, меню, терминал, Plume, журнал, перезапуск после падения
 python tests/qemu_run.py lumiperf --resolution 1920x1080 --memory 512M   # замеры Lumi
 cargo run --release -p velora-lumi --example bench     # время кадров Lumi на хосте
@@ -466,7 +479,7 @@ userland/    отдельный workspace программ (login, vsh, plume, c
 tools/       mkiso, mkusb (velora-usb.img), mkinitrd, mkpasswd, kstrip, fsck (velora-fsck, --cat), fontgen, fontsubset, fetch-fonts.sh, run-qemu.sh
 installer/   core (velora-install: логика установки), gui (экраны и меню), velora-setup (терминал)
 tests/       qemu_run.py, uiclick.py (тест clicks)
-docs/        архитектура, карта памяти, системные вызовы, формат VeloraFS, сеть, железо (hardware.md), решения (D1–D60),
+docs/        архитектура, карта памяти, системные вызовы, формат VeloraFS, сеть, железо (hardware.md), решения (D1–D64),
              план, сторонние компоненты, заметки к релизам
 ```
 
