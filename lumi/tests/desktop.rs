@@ -505,3 +505,41 @@ fn the_network_window_connects_to_wifi() {
     r.wait(100);
     assert!(r.d.network_rows().is_empty());
 }
+
+#[test]
+fn the_terminal_shows_kitty_images() {
+    let mut r = Run::new(1280, 720);
+    // What velofetch sends once the query is answered: a picture that
+    // keeps the cursor in place, then text beside it.
+    let data = [255u8, 0, 255, 255].repeat(40 * 40);
+    let mut out = velora_gfx::kitty::transmit("a=T,f=32,s=40,v=40,C=1,q=2", &data).into_bytes();
+    out.extend_from_slice(b"\x1b[8Cvelofetch-text");
+    r.h.term_output = out;
+    r.login();
+    r.step(&[Event::Chord {
+        key: Key::Char('t'),
+        mods: mods::CTRL | mods::ALT,
+    }]);
+    r.wait(800);
+    assert_eq!(r.titles(), vec!["Терминал"]);
+    let cell = r.h.terms[0].borrow().cell;
+    let (cw, ch) = cell.expect("the terminal did not tell the program its cell size");
+    assert!(cw > 0 && ch > 0);
+    assert!(
+        r.h.log
+            .iter()
+            .any(|l| l.starts_with("lumi: terminal image 40x40 pixels")),
+        "the image was not logged: {:?}",
+        r.h.log
+    );
+    let magenta =
+        r.c.pixels
+            .iter()
+            .filter(|p| *p & 0xff_ffff == 0xff_00ff)
+            .count();
+    assert!(
+        (40 * 40 * 9 / 10..=40 * 40).contains(&magenta),
+        "{} magenta pixels, the 40x40 picture should be there",
+        magenta
+    );
+}

@@ -67,6 +67,9 @@ pub trait Term {
     fn read(&mut self, buf: &mut [u8]) -> TermRead;
     fn write(&mut self, data: &[u8]);
     fn resize(&mut self, cols: u32, rows: u32);
+    /// Tells the program side the cell size in pixels: the terminal shows
+    /// Kitty images.
+    fn cell_size(&mut self, _w: u32, _h: u32) {}
     /// Ends the program (its window was closed).
     fn kill(&mut self);
     /// The exit status once [`TermRead::Closed`] was read, if known.

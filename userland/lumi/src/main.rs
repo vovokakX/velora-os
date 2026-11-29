@@ -169,6 +169,10 @@ impl Term for PtyTerm {
         let _ = term::pty_resize(self.master, cols, rows);
     }
 
+    fn cell_size(&mut self, w: u32, h: u32) {
+        let _ = term::pty_cell_size(self.master, w, h);
+    }
+
     fn kill(&mut self) {
         if !self.done {
             let _ = process::kill(self.pid, 130);

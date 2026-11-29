@@ -10,13 +10,28 @@
 //! RGB), save and restore (`s u`, `ESC 7`, `ESC 8`), the cursor on and off
 //! (`?25`), the alternate screen (`?1049`, `?47`), and the queries for
 //! device attributes, the cursor position and the size (answers are
-//! queued in [`Terminal::replies`]). OSC 0 and 2 set the title. Kitty
-//! graphics commands (APC) are skipped: Lumi's terminal shows text only.
+//! queued in [`Terminal::replies`]). OSC 0 and 2 set the title.
+//!
+//! Kitty graphics (APC `ESC _ G ... ESC \`), as on the Velora console and
+//! with the same parser (`velora_gfx::kitty`): actions `q`, `t`, `T`, `p`
+//! and `d`, RGB and RGBA data, size in cells, `C=1`. Only once the
+//! terminal knows its cell size in pixels ([`Terminal::set_cell_px`]);
+//! before that APC strings are skipped and the query gets no OK answer.
+//! A shown image is cut into cell-sized tiles kept in the cells
+//! ([`Cell::img`]), so it scrolls with the text and goes away where text
+//! or blanks are written over it, as on the console.
 
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use velora_gfx::image::Image;
+use velora_gfx::kitty::{self, Event};
+
+/// Largest image data a program may send, in decoded bytes.
+const MAX_IMAGE_BYTES: usize = 8 << 20;
+/// Images kept by id (`t`, for a later `p`), in bytes in all.
+const MAX_STORED_BYTES: usize = 8 << 20;
 
 /// A cell's colour: [`DEFAULT`], a palette index (`PALETTE | n`) or RGB
 /// (`RGB | 0xRRGGBB`).
@@ -38,6 +53,9 @@ pub struct Cell {
     pub fg: Ink,
     pub bg: Ink,
     pub attr: u8,
+    /// A tile of a shown image under the character: 0 for none, else
+    /// [`tile`] (see [`Terminal::image`]).
+    pub img: u32,
 }
 
 impl Cell {
@@ -46,7 +64,29 @@ impl Cell {
         fg: DEFAULT,
         bg: DEFAULT,
         attr: 0,
+        img: 0,
     };
+}
+
+/// The [`Cell::img`] of tile (`tx`, `ty`) of shown image `slot`.
+pub fn tile(slot: usize, tx: usize, ty: usize) -> u32 {
+    ((slot as u32 + 1) << 16) | ((tx as u32 & 0xff) << 8) | (ty as u32 & 0xff)
+}
+
+/// (slot, tx, ty) of a [`Cell::img`] that is not 0.
+pub fn untile(img: u32) -> (usize, usize, usize) {
+    (
+        (img >> 16) as usize - 1,
+        ((img >> 8) & 0xff) as usize,
+        (img & 0xff) as usize,
+    )
+}
+
+/// An image shown in the terminal, scaled to the cells it covers.
+pub struct Shown {
+    pub image: Image,
+    /// The cell size it was scaled for.
+    pub cell: (usize, usize),
 }
 
 /// Lines kept above the screen.
@@ -62,6 +102,9 @@ enum State {
     /// APC, DCS and similar strings: skipped up to ST.
     Skip,
     SkipEscape,
+    /// A Kitty graphics command (APC) up to ST.
+    Apc,
+    ApcEscape,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -107,6 +150,16 @@ pub struct Terminal {
     pub title: Option<String>,
     /// Bytes fed in total (for tests and activity marks).
     pub fed: u64,
+    /// Cell size in pixels; (0, 0) until the window knows it (no images).
+    cell_px: (usize, usize),
+    kitty: kitty::Parser,
+    /// Shown images by slot ([`Cell::img`]); `None`: free.
+    shown: Vec<Option<Shown>>,
+    /// Images stored by id for `p`.
+    stored: Vec<(u32, Image)>,
+    /// The last image shown since the window looked: width and height
+    /// in pixels, columns and rows (for the log).
+    pub last_image: Option<(usize, usize, usize, usize)>,
 }
 
 impl Terminal {
@@ -140,7 +193,46 @@ impl Terminal {
             replies: Vec::new(),
             title: None,
             fed: 0,
+            cell_px: (0, 0),
+            kitty: kitty::Parser::new(MAX_IMAGE_BYTES),
+            shown: Vec::new(),
+            stored: Vec::new(),
+            last_image: None,
         }
+    }
+
+    /// Sets the cell size in pixels: from now on the terminal shows
+    /// images. Images already shown are scaled to the new size.
+    pub fn set_cell_px(&mut self, w: usize, h: usize) {
+        if (w, h) == self.cell_px || w == 0 || h == 0 {
+            return;
+        }
+        let old = self.cell_px;
+        self.cell_px = (w, h);
+        if old.0 == 0 {
+            return;
+        }
+        for s in self.shown.iter_mut().flatten() {
+            let (ow, oh) = s.cell;
+            let nw = (s.image.width * w).div_ceil(ow).max(1);
+            let nh = (s.image.height * h).div_ceil(oh).max(1);
+            s.image = s.image.resize(nw, nh);
+            s.cell = (w, h);
+        }
+        self.mark_all();
+    }
+
+    /// The cell size in pixels ((0, 0): no images).
+    pub fn cell_px(&self) -> (usize, usize) {
+        self.cell_px
+    }
+
+    /// The shown image of a [`Cell::img`] value.
+    pub fn image(&self, img: u32) -> Option<&Shown> {
+        if img == 0 {
+            return None;
+        }
+        self.shown.get(untile(img).0)?.as_ref()
     }
 
     /// Row `r` of the screen.
@@ -185,6 +277,7 @@ impl Terminal {
             fg: self.fg,
             bg: self.bg,
             attr: 0,
+            img: 0,
         }
     }
 
@@ -279,6 +372,7 @@ impl Terminal {
             fg: self.fg,
             bg: self.bg,
             attr: self.attr,
+            img: 0,
         };
         let (r, c) = (self.row, self.col);
         self.lines[r][c] = cell;
@@ -334,6 +428,28 @@ impl Terminal {
                 };
                 return;
             }
+            State::Apc => {
+                if b == 0x1b {
+                    self.state = State::ApcEscape;
+                } else {
+                    self.kitty.push(b);
+                }
+                return;
+            }
+            State::ApcEscape => {
+                if b == b'\\' {
+                    self.state = State::Ground;
+                    if let Some(ev) = self.kitty.end() {
+                        self.graphics(ev);
+                    }
+                } else {
+                    // Cut short: drop it and read the escape.
+                    self.kitty.abort();
+                    self.state = State::Escape;
+                    self.byte(b);
+                }
+                return;
+            }
             _ => {}
         }
         if self.utf8_need > 0 {
@@ -368,6 +484,154 @@ impl Terminal {
             return;
         }
         self.char(b as char);
+    }
+
+    fn reply(&mut self, s: &str) {
+        // Bounded, in case nobody reads the answers.
+        if self.replies.len() < 4096 {
+            self.replies.extend_from_slice(s.as_bytes());
+        }
+    }
+
+    /// Runs a finished graphics command and queues its answer.
+    fn graphics(&mut self, ev: Event) {
+        let (id, quiet, result) = match ev {
+            Event::Error { id, quiet, msg } => (id, quiet, Err(msg)),
+            Event::Command { cmd, data } => (cmd.id, cmd.quiet, self.graphics_command(&cmd, &data)),
+        };
+        if let Some(a) = kitty::answer(id, quiet, result) {
+            self.reply(&a);
+        }
+    }
+
+    fn graphics_command(&mut self, cmd: &kitty::Command, data: &[u8]) -> Result<(), &'static str> {
+        match cmd.action {
+            b'q' => kitty::image(cmd, data).map(drop),
+            b't' | b'T' => {
+                let img = kitty::image(cmd, data)?;
+                if cmd.action == b'T' {
+                    self.show_image(&img, cmd);
+                }
+                if cmd.id != 0 {
+                    self.store_image(cmd.id, img);
+                }
+                Ok(())
+            }
+            b'p' => {
+                let i = self
+                    .stored
+                    .iter()
+                    .position(|(id, _)| *id == cmd.id)
+                    .ok_or("ENOENT:no image with this id")?;
+                let img = self.stored[i].1.clone();
+                self.show_image(&img, cmd);
+                Ok(())
+            }
+            b'd' => {
+                match cmd.delete {
+                    b'i' | b'I' => self.stored.retain(|(id, _)| *id != cmd.id),
+                    _ => self.stored.clear(),
+                }
+                Ok(())
+            }
+            _ => Err("EINVAL:unsupported action"),
+        }
+    }
+
+    fn store_image(&mut self, id: u32, img: Image) {
+        self.stored.retain(|(i, _)| *i != id);
+        if img.data.len() > MAX_STORED_BYTES {
+            return;
+        }
+        // Keep the newest images that fit together with this one.
+        let mut total = img.data.len();
+        let mut keep = self.stored.len();
+        while keep > 0 && total + self.stored[keep - 1].1.data.len() <= MAX_STORED_BYTES {
+            total += self.stored[keep - 1].1.data.len();
+            keep -= 1;
+        }
+        self.stored.drain(..keep);
+        self.stored.push((id, img));
+    }
+
+    /// Frees the slots of shown images no cell refers to any more.
+    fn free_unused_images(&mut self) {
+        let mut used = vec![false; self.shown.len()];
+        let alt = self.alt.iter().flat_map(|(m, _)| m.iter());
+        for l in self.lines.iter().chain(self.scrollback.iter()).chain(alt) {
+            for c in l.iter().filter(|c| c.img != 0) {
+                if let Some(u) = used.get_mut(untile(c.img).0) {
+                    *u = true;
+                }
+            }
+        }
+        for (s, u) in self.shown.iter_mut().zip(used) {
+            if !u {
+                *s = None;
+            }
+        }
+        while self.shown.last().is_some_and(|s| s.is_none()) {
+            self.shown.pop();
+        }
+    }
+
+    /// Images shown and not yet freed (for tests).
+    pub fn shown_images(&self) -> usize {
+        self.shown.iter().flatten().count()
+    }
+
+    /// Shows an image at the cursor, scrolling first so that it fits (as
+    /// far as the screen allows). The cursor then moves past the image,
+    /// to its last row, unless the command says `C=1` (as on the console).
+    fn show_image(&mut self, img: &Image, cmd: &kitty::Command) {
+        let (cw, ch) = self.cell_px;
+        let (cols, rows, w, h) = kitty::placement(cmd, img.width, img.height, cw, ch);
+        // Tiles are numbered in a byte each way.
+        let rows = rows.clamp(1, self.rows.min(256));
+        if self.row + rows > self.rows {
+            let n = self.row + rows - self.rows;
+            let (top, bottom) = (self.top, self.bottom);
+            self.top = 0;
+            self.bottom = self.rows - 1;
+            for _ in 0..n {
+                self.scroll_up();
+            }
+            self.top = top;
+            self.bottom = bottom;
+            self.row -= n;
+        }
+        let col = self.col.min(self.cols - 1);
+        let vis_cols = cols.min(self.cols - col).min(256);
+        let image = if (w, h) == (img.width, img.height) {
+            img.clone()
+        } else {
+            img.resize(w, h)
+        };
+        self.free_unused_images();
+        let slot = match self.shown.iter().position(|s| s.is_none()) {
+            Some(i) => i,
+            None if self.shown.len() < 0xffff => {
+                self.shown.push(None);
+                self.shown.len() - 1
+            }
+            None => return,
+        };
+        self.last_image = Some((image.width, image.height, vis_cols, rows));
+        self.shown[slot] = Some(Shown {
+            image,
+            cell: (cw, ch),
+        });
+        for ty in 0..rows {
+            let r = self.row + ty;
+            for tx in 0..vis_cols {
+                self.lines[r][col + tx].img = tile(slot, tx, ty);
+            }
+            self.touch(r);
+        }
+        if !cmd.keep_cursor {
+            self.row += rows - 1;
+            self.col = (self.col + cols).min(self.cols - 1);
+        }
     }
 
     fn end_osc(&mut self) {
@@ -424,6 +688,10 @@ impl Terminal {
                 self.state = State::Osc;
                 self.osc.clear();
             }
+            '_' if self.cell_px.0 != 0 => {
+                self.state = State::Apc;
+                self.kitty.begin();
+            }
             '_' | 'P' | '^' | 'X' => self.state = State::Skip,
             '7' => self.save(),
             '8' => self.restore(),
@@ -447,8 +715,13 @@ impl Terminal {
     fn reset(&mut self) {
         let (cols, rows) = (self.cols, self.rows);
         let sb = core::mem::take(&mut self.scrollback);
+        let shown = core::mem::take(&mut self.shown);
+        let cell = self.cell_px;
         *self = Terminal::new(cols, rows);
         self.scrollback = sb;
+        // The scrollback may still show images.
+        self.shown = shown;
+        self.cell_px = cell;
     }
 
     fn save(&mut self) {
@@ -860,7 +1133,7 @@ mod tests {
         t.feed(b"\x1b[?1049l");
         assert_eq!(text(&t, 0), "shell$");
         assert_eq!((t.row, t.col), (0, 7));
-        // Kitty graphics strings are skipped.
+        // Kitty graphics strings are skipped without a cell size.
         t.feed(b"\x1b_Ga=q;AAAA\x1b\\ok");
         assert_eq!(text(&t, 0), "shell$ o");
         // A smaller window keeps the cursor line.
@@ -868,5 +1141,55 @@ mod tests {
         t.resize(6, 2);
         assert_eq!(text(&t, t.row), "last");
         assert_eq!(t.text_between((0, 0), (0, 3)), "shel");
+    }
+
+    #[test]
+    fn kitty_images_in_cells() {
+        use velora_gfx::kitty;
+        let mut t = Terminal::new(20, 6);
+        // Without a cell size the query gets only the device attributes.
+        t.feed(kitty::QUERY.as_bytes());
+        assert_eq!(kitty::support(&t.replies), kitty::Support::No);
+        t.replies.clear();
+        t.set_cell_px(8, 16);
+        t.feed(kitty::QUERY.as_bytes());
+        assert_eq!(kitty::support(&t.replies), kitty::Support::Yes);
+        // A 16x32 picture is 2x2 cells; C=1 keeps the cursor.
+        t.feed(b"ab");
+        let data = [200u8, 10, 10, 255].repeat(16 * 32);
+        let seq = kitty::transmit("a=T,f=32,s=16,v=32,C=1,q=2", &data);
+        t.feed(seq.as_bytes());
+        assert_eq!((t.row, t.col), (0, 2));
+        assert_eq!(untile(t.line(1)[3].img), (0, 1, 1));
+        assert_eq!(t.line(0)[4].img, 0);
+        assert_eq!(t.image(t.line(0)[2].img).unwrap().image.width, 16);
+        // Moving does not touch a tile; text written over a cell does.
+        t.feed(b"\x1b[Cx");
+        assert_eq!(t.line(0)[2].img, tile(0, 0, 0));
+        assert_eq!(t.line(0)[3].img, 0);
+        // Near the bottom the screen scrolls so that the picture fits;
+        // without C=1 the cursor goes past it, on its last row.
+        t.feed(b"\x1b[6;1H");
+        let seq = kitty::transmit("a=T,f=32,s=8,v=48,q=2", &[9u8, 9, 9, 255].repeat(8 * 48));
+        t.feed(seq.as_bytes());
+        assert_eq!((t.row, t.col), (5, 1));
+        assert_ne!(t.line(3)[0].img, 0);
+        assert_eq!(t.shown_images(), 2);
+        // Once no cell shows a picture any more, its slot is freed.
+        t.feed(b"\x1b[2J");
+        for _ in 0..SCROLLBACK + 10 {
+            t.feed(b"\n");
+        }
+        let seq = kitty::transmit("a=T,f=24,s=8,v=16,q=2", &[1u8, 2, 3].repeat(8 * 16));
+        t.feed(seq.as_bytes());
+        assert_eq!(t.shown_images(), 1);
+        // A bad image is answered with an error when it has an id.
+        t.replies.clear();
+        t.feed(b"\x1b_Ga=T,i=7,f=32,s=4,v=4;AAAA\x1b\\");
+        assert!(
+            core::str::from_utf8(&t.replies)
+                .unwrap()
+                .contains("i=7;ENODATA")
+        );
     }
 }

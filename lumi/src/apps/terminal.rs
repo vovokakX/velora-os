@@ -274,6 +274,7 @@ impl TerminalApp {
                 fg,
                 bg,
                 attr: a,
+                img,
             } = *cell;
             let mut f = Self::ink(fg, pal, fg0);
             let mut b = Self::ink(bg, pal, bg0);
@@ -296,6 +297,16 @@ impl TerminalApp {
             }
             if b != bg0 {
                 cx.c.fill_rect(Rect::new(x, y, self.cw, self.ch), b);
+            }
+            if let Some(shown) = self.term.image(img) {
+                // This cell's tile of the image, over the cell background.
+                let (_, tx, ty) = vt::untile(img);
+                let (iw, ih) = (shown.cell.0 as i32, shown.cell.1 as i32);
+                let cell_r = Rect::new(x, y, self.cw, self.ch);
+                let old = cx.c.clip();
+                cx.c.set_clip(cell_r.intersect(old));
+                cx.c.draw_image(&shown.image, x - tx as i32 * iw, y - ty as i32 * ih, 255);
+                cx.c.set_clip(old);
             }
             if is_cursor && !cx.focused {
                 cx.c.stroke_rrect(Rect::new(x, y, self.cw, self.ch), 0, 1, cx.theme.detail);
@@ -347,6 +358,7 @@ impl App for TerminalApp {
         let rows = ((r.h - 2 * pad) / self.ch.max(1)).max(2);
         self.view = Rect::new(r.x + pad, r.y + pad, cols * self.cw, rows * self.ch);
         self.term.resize(cols as usize, rows as usize);
+        self.term.set_cell_px(self.cw as usize, self.ch as usize);
         self.scroll = self.scroll.min(self.term.scrollback.len());
         match self.proc.as_mut() {
             Some(p) => p.resize(cols as u32, rows as u32),
@@ -363,10 +375,14 @@ impl App for TerminalApp {
             }
             None => {}
         }
+        if let Some(p) = self.proc.as_mut() {
+            // Programs such as velofetch may now send images.
+            p.cell_size(self.cw as u32, self.ch as u32);
+        }
         self.damage = None;
     }
 
-    fn poll(&mut self, _host: &mut dyn Host, now: u64) -> bool {
+    fn poll(&mut self, host: &mut dyn Host, now: u64) -> bool {
         let mut changed = false;
         if let Some(p) = self.proc.as_mut() {
             let mut buf = [0u8; 4096];
@@ -389,6 +405,15 @@ impl App for TerminalApp {
                 let r = core::mem::take(&mut self.term.replies);
                 p.write(&r);
             }
+        }
+        if let Some((w, h, cols, rows)) = self.term.last_image.take() {
+            host.log(&alloc::format!(
+                "lumi: terminal image {}x{} pixels in {}x{} cells",
+                w,
+                h,
+                cols,
+                rows
+            ));
         }
         if self.ended {
             self.proc = None;

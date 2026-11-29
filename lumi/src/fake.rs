@@ -20,6 +20,8 @@ pub struct TermLog {
     pub killed: bool,
     /// Set by a test: the program ends by itself with this status.
     pub exit: Option<i64>,
+    /// The cell size the terminal told the program side.
+    pub cell: Option<(u32, u32)>,
 }
 
 pub struct FakeHost {
@@ -151,6 +153,10 @@ impl Term for FakeTerm {
     }
 
     fn resize(&mut self, _cols: u32, _rows: u32) {}
+
+    fn cell_size(&mut self, w: u32, h: u32) {
+        self.log.borrow_mut().cell = Some((w, h));
+    }
 
     fn kill(&mut self) {
         self.log.borrow_mut().killed = true;
