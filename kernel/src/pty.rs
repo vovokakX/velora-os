@@ -30,6 +30,8 @@ struct State {
     ld: LineDiscipline,
     master_open: bool,
     slave_open: bool,
+    /// Cell size in pixels set by the master; (0, 0): no images.
+    cell: (u32, u32),
 }
 
 impl Pty {
@@ -39,6 +41,7 @@ impl Pty {
                 ld: LineDiscipline::new(cols.max(1), rows.max(1)),
                 master_open: true,
                 slave_open: true,
+                cell: (0, 0),
             }),
             can_read: WaitQueue::new(),
             can_write: WaitQueue::new(),
@@ -147,6 +150,16 @@ impl Pty {
     pub fn size(&self) -> (u64, u64) {
         let s = self.ld.lock();
         (s.ld.cols as u64, s.ld.rows as u64)
+    }
+
+    /// The cell size in pixels, if the terminal shows images.
+    pub fn cell_size(&self) -> Option<(u64, u64)> {
+        let (w, h) = self.ld.lock().cell;
+        (w != 0 && h != 0).then_some((w as u64, h as u64))
+    }
+
+    pub fn set_cell_size(&self, w: u32, h: u32) {
+        self.ld.lock().cell = (w, h);
     }
 
     pub fn resize(&self, cols: u32, rows: u32) {

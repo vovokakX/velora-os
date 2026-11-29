@@ -61,6 +61,21 @@ pub fn pty_open(cols: u32, rows: u32) -> Result<(u64, u64), crate::Errno> {
     Ok((fds[0], fds[1]))
 }
 
+/// Tells the pseudo-terminal of master `fd` the cell size in pixels, so
+/// programs in it may send images ((0, 0): text only).
+pub fn pty_cell_size(fd: u64, width: u32, height: u32) -> Result<(), crate::Errno> {
+    // SAFETY: no pointers.
+    crate::check(unsafe {
+        syscall3(
+            nr::PTY,
+            velora_abi::pty::CELL_SIZE,
+            fd,
+            (width as u64) << 32 | height as u64,
+        )
+    })
+    .map(|_| ())
+}
+
 /// Tells the pseudo-terminal of master `fd` its new size.
 pub fn pty_resize(fd: u64, cols: u32, rows: u32) -> Result<(), crate::Errno> {
     // SAFETY: no pointers.

@@ -79,7 +79,7 @@
 | 50 | `display(op, arg)` | экран для графических программ: `0` — пишет `DisplayInfo` (ширина, высота, байт в строке, бит на пиксель, сдвиги каналов) по адресу `arg`; `1` — отображает framebuffer в процесс (write-combining) и забирает экран у консоли, возвращает адрес; `2` — отдаёт экран консоли. Экран принадлежит одному процессу; после его выхода консоль показывается снова | `ENODEV` (нет экрана), `EBUSY` (экран у другого процесса), `EINVAL` |
 | 51 | `diskinfo(path, path_len, out)` | пишет `DiskInfo` (64 байта) о `/dev/ИМЯ`: размер, сектор, вид (virtio, SATA, NVMe, USB, раздел), модель. У диска, с которого запущена система, и его разделов к виду добавлен флаг `disk_kind::BOOT` (0x100) | `ENODEV`, `EFAULT` |
 | 52 | `input_wait(timeout_ms)` | ждёт события клавиатуры или указателя (в `/dev/keyboard`, `/dev/pointer`, `/dev/mouse`) или нового вывода псевдотерминала не дольше `timeout_ms` (до 60 с); 1 — событие есть, 0 — время вышло. Сразу возвращает 1, если событие уже ждёт | — |
-| 53 | `pty(op, a, b)` | псевдотерминалы (D53): `0` — создаёт пару, пишет дескрипторы мастера и подчинённой стороны (`[u64; 2]`) по адресу `a`, размер `b` = столбцы << 32 \| строки; `1` — новый размер `b` для мастера `a`. Мастер читает вывод без ожидания (`EAGAIN` — пусто, 0 — подчинённая сторона закрыта) и пишет набранные байты; подчинённая сторона работает как консоль, вызовы `tty` процесса с ней в дескрипторе 0 действуют на неё | `EFAULT`, `EMFILE`, `EBADF`, `EINVAL` |
+| 53 | `pty(op, a, b)` | псевдотерминалы (D53): `0` — создаёт пару, пишет дескрипторы мастера и подчинённой стороны (`[u64; 2]`) по адресу `a`, размер `b` = столбцы << 32 \| строки; `1` — новый размер `b` для мастера `a`; `2` — размер ячейки в пикселях `b` = ширина << 32 \| высота для мастера `a` (терминал показывает картинки Kitty, `tty` 3 на подчинённой стороне его возвращает; 0 — только текст). Мастер читает вывод без ожидания (`EAGAIN` — пусто, 0 — подчинённая сторона закрыта) и пишет набранные байты; подчинённая сторона работает как консоль, вызовы `tty` процесса с ней в дескрипторе 0 действуют на неё | `EFAULT`, `EMFILE`, `EBADF`, `EINVAL` |
 | 31 | `umount(path, path_len)` | только root: отключает файловую систему, подключённую при загрузке в `/mnt/…`, сначала записав её данные; журнал паники перестаёт писаться на неё | `EPERM`, `EBUSY` (открыты файлы), `EACCES` (не `/mnt/…`), `EINVAL` |
 
 Неизвестный номер возвращает `-ENOSYS` (38).
@@ -190,7 +190,9 @@ model; the disk the system was started from and its partitions get the
 output, and returns 1 (an event is waiting, also at once) or 0 (time out).
 `pty(op, a, b)` (53, D53): op 0 makes a pseudo-terminal of `b` = columns <<
 32 | rows and writes the master and slave descriptors (`[u64; 2]`) to `a`;
-op 1 gives master `a` the new size `b`. The master reads output without
+op 1 gives master `a` the new size `b`; op 2 gives master `a` the cell
+size in pixels `b` = width << 32 | height (the terminal shows Kitty
+images, and `tty` op 3 on the slave side returns it; 0: text only). The master reads output without
 waiting (`EAGAIN`: none yet; 0: the slave side is closed) and writes typed
 bytes; the slave side works like the console, and the `tty` calls of a
 process with a slave as descriptor 0 act on it. `umount(path, len)` (31, root only)
@@ -265,7 +267,8 @@ way), 32 `getcwd(buf, len)`, 33 `getuid()` (`uid | gid << 32`), 34
 `proclist(buf, len)` (72-byte `ProcEntry` records with the processor time in timer ticks), 35 `chmod`, 36 `chown`
 (root only), 37 `dup(fd)`, 38 `tty(op, arg)` (0 mode: `RAW` 1, `NO_ECHO` 2;
 1 the process Ctrl+C ends; 2 size `cols << 32 | rows`; 3 cell size in
-pixels `width << 32 | height`, `ENODEV` without a screen). The console has a
+pixels `width << 32 | height`, `ENODEV` without a screen or in a
+pseudo-terminal that shows no images). The console has a
 line mode (echo, Backspace, Enter delivers the line, Ctrl+D on an empty line
 is the end of input), `NO_ECHO` for passwords, and a raw mode where keys
 arrive at once and special keys as ANSI sequences (Backspace as 0x7f). In

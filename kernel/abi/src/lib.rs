@@ -125,6 +125,10 @@ pub mod pty {
     pub const OPEN: u64 = 0;
     /// pty(RESIZE, master fd, cols << 32 | rows)
     pub const RESIZE: u64 = 1;
+    /// pty(CELL_SIZE, master fd, width << 32 | height): the cell size in
+    /// pixels, for programs that send images (`tty` CELL_SIZE on the
+    /// slave). 0 means the terminal shows no images.
+    pub const CELL_SIZE: u64 = 2;
 }
 
 /// Error numbers (returned negated).

@@ -144,8 +144,11 @@ pub fn tty(what: u64, arg: u64) -> i64 {
                 let (c, r) = p.size();
                 ((c << 32) | r) as i64
             }
-            // No images in a pseudo-terminal: programs use text.
-            op::CELL_SIZE => -errno::ENODEV,
+            // Only if the terminal program said it shows images.
+            op::CELL_SIZE => match p.cell_size() {
+                Some((w, h)) => ((w << 32) | h) as i64,
+                None => -errno::ENODEV,
+            },
             _ => -errno::EINVAL,
         };
     }
@@ -194,13 +197,17 @@ pub fn pty(what: u64, a: u64, b: u64) -> i64 {
                 -errno::EFAULT
             }
         }
-        velora_abi::pty::RESIZE => {
+        velora_abi::pty::RESIZE | velora_abi::pty::CELL_SIZE => {
             let Some(f) = sched::fd_get(a) else {
                 return -errno::EBADF;
             };
             match &f.lock().handle {
                 crate::fs::Handle::PtyMaster(p) => {
-                    p.resize(cols, rows);
+                    if what == velora_abi::pty::RESIZE {
+                        p.resize(cols, rows);
+                    } else {
+                        p.set_cell_size(cols, rows);
+                    }
                     0
                 }
                 _ => -errno::EINVAL,
