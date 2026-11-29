@@ -1,0 +1,17 @@
+[package]
+name = "velora-update"
+description = "velora update and back without I/O: releases, signed manifests, boot slots"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+velora-auth = { path = "../auth" }
+# Signature check of update manifests (BSD-3-Clause, D64).
+ed25519-dalek = { version = "2.2", default-features = false }
+
+[dev-dependencies]
+velora-fat = { path = "../../fs/fat" }
+velora-vfs = { path = "../../fs/vfs" }

@@ -6,6 +6,8 @@ pub mod ahci;
 pub mod block;
 pub mod dma;
 pub mod e1000;
+pub mod hda;
+pub mod iwlwifi;
 pub mod msix;
 pub mod nvme;
 pub mod pci;
@@ -44,6 +46,7 @@ pub fn init() {
         if ecam { "ECAM" } else { "I/O ports" }
     );
     let disks = virtio_blk::probe_all() + ahci::probe_all() + nvme::probe_all();
+    hda::probe();
     let usb = xhci::probe_all();
     if usb > 0 {
         crate::kok!("USB: {} device(s)", usb);
@@ -73,6 +76,9 @@ pub fn init() {
                 d.size_bytes() / (1024 * 1024)
             );
         }
+    }
+    if let Some(d) = block::boot_disk() {
+        crate::kok!("boot disk: {}", d);
     }
     match rtc::read(acpi.fadt.century_register) {
         Some(t) => {

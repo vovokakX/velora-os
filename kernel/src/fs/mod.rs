@@ -6,7 +6,8 @@
 //!   `velora.root=PARTUUID=<guid>` on the command line, the VeloraFS
 //!   partition with that GUID instead (an installed system)
 //! - `/dev`  devices ([`devfs`]): null, zero, console and the disks
-//! - `/tmp`  a file system in memory (`MemFs`)
+//! - `/tmp`  a file system in memory (`MemFs`); in the Live system also
+//!   `/home`, `/root` and `/var` (logs)
 //! - `/mnt/<disk>` every disk that holds VeloraFS or FAT16/FAT32
 //!
 //! Locking: the VFS is behind one spinlock, which also disables
@@ -38,6 +39,8 @@ use velorafs::VeloraFs;
 
 /// Most bytes /tmp may hold.
 const TMP_CAPACITY: u64 = 64 * 1024 * 1024;
+/// Most bytes /var may hold in the Live system (logs).
+const VAR_CAPACITY: u64 = 8 * 1024 * 1024;
 
 static VFS: SpinLock<Option<Vfs>> = SpinLock::new(None);
 static DEVFS_MOUNT: AtomicU32 = AtomicU32::new(0);
@@ -54,6 +57,11 @@ pub fn now() -> u64 {
 }
 
 static ROOT_DEVICE: SpinLock<Option<String>> = SpinLock::new(None);
+
+/// True when the root is the initramfs (the Live system), not a disk.
+pub fn is_live() -> bool {
+    ROOT_DEVICE.lock().is_none()
+}
 
 /// The partition named by `velora.root=PARTUUID=<guid>`, if any.
 fn root_partition() -> Option<Arc<dyn block::BlockDevice>> {
@@ -74,8 +82,8 @@ fn root_partition() -> Option<Arc<dyn block::BlockDevice>> {
 }
 
 /// Mounts the root (initramfs or a VeloraFS partition), devfs at `/dev`
-/// and memory file systems at `/tmp` (and, in the Live system, at `/home`
-/// and `/root`). Other disks are mounted later by [`automount`].
+/// and memory file systems at `/tmp` (and, in the Live system, at `/home`,
+/// `/root` and `/var`). Other disks are mounted later by [`automount`].
 pub fn init() {
     let mut v = Vfs::new();
     let mut on_disk = false;
@@ -109,8 +117,9 @@ pub fn init() {
     v.mount("/tmp", "memory", Box::new(MemFs::new(0o1777, TMP_CAPACITY)))
         .expect("mount /tmp");
     if on_disk {
+        let system = mount_slot(&mut v);
         *VFS.lock() = Some(v);
-        kok!("VFS: root on disk, devfs at /dev, memory at /tmp");
+        kok!("VFS: root on disk{}, devfs at /dev, memory at /tmp", system);
         return;
     }
     // Home directories live in memory in the Live system; login creates
@@ -119,11 +128,57 @@ pub fn init() {
         .expect("mount /home");
     v.mount("/root", "memory", Box::new(MemFs::new(0o700, TMP_CAPACITY)))
         .expect("mount /root");
+    v.mount("/var", "memory", Box::new(MemFs::new(0o755, VAR_CAPACITY)))
+        .expect("mount /var");
     *VFS.lock() = Some(v);
     kok!(
-        "VFS: initramfs at / ({} files, read-only), devfs at /dev, memory at /tmp, /home, /root",
+        "VFS: initramfs at / ({} files, read-only), devfs at /dev, memory at /tmp, /home, /root, /var",
         files
     );
+}
+
+/// The update slot the system booted from (`velora.slot=a` or `b`, D64).
+pub fn boot_slot() -> Option<&'static str> {
+    crate::boot::cmdline()
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("velora.slot="))
+        .filter(|s| *s == "a" || *s == "b")
+}
+
+/// An installed system that boots from an update slot keeps its programs
+/// and shared files in the slot's `system.tar`: mounts its `bin` and `usr`
+/// read-only over the directories on disk. User files and settings (`/etc`,
+/// `/home`, `/root`, `/var`) stay on the disk.
+fn mount_slot(v: &mut Vfs) -> &'static str {
+    let Some(slot) = boot_slot() else {
+        return "";
+    };
+    let data = initramfs::data();
+    if data.is_empty() {
+        kwarn!(
+            "velora.slot={}: no system.tar module; programs from the disk",
+            slot
+        );
+        return "";
+    }
+    let cred = velora_vfs::Cred::ROOT;
+    for dir in ["bin", "usr"] {
+        let at = format!("/{}", dir);
+        if v.stat_path(&at, &cred).is_err()
+            && let Err(e) = v.create(&at, velora_vfs::Kind::Dir, 0o755, &cred, now())
+        {
+            kwarn!("cannot create {}: {}", at, e);
+            continue;
+        }
+        if let Err(e) = v.mount(&at, "system", Box::new(tarfs::TarFs::under(data, dir))) {
+            kwarn!("cannot mount the system files at {}: {}", at, e);
+        }
+    }
+    if slot == "a" {
+        ", system files from slot a"
+    } else {
+        ", system files from slot b"
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -199,6 +254,21 @@ pub fn automounted() -> Vec<AutoMount> {
     AUTOMOUNTED.lock().clone()
 }
 
+/// Unmounts a file system mounted at boot under /mnt (the installer frees
+/// a disk before erasing it). Its data is written first; it fails with
+/// `Busy` while files on it are open. The panic log stops using it.
+pub fn umount(at: &str) -> Result<(), FsError> {
+    let at = path::normalize(at)?;
+    if !at.starts_with("/mnt/") {
+        return Err(FsError::Access);
+    }
+    with(|v| v.unmount(&at))?;
+    crate::crashlog::forget_under(&at);
+    AUTOMOUNTED.lock().retain(|m| m.path != at);
+    kok!("{} unmounted", at);
+    Ok(())
+}
+
 /// Reads a program file: the caller needs execute permission.
 pub fn read_program(p: &str, cred: &Cred) -> Result<Vec<u8>, FsError> {
     with(|v| {
@@ -229,6 +299,10 @@ pub enum Handle {
     Pipe { pipe: Arc<pipe::Pipe>, write: bool },
     /// A network socket (see `net`).
     Socket { id: u32 },
+    /// The terminal side of a pseudo-terminal (see `pty`).
+    PtyMaster(Arc<crate::pty::Pty>),
+    /// The program side of a pseudo-terminal: works like the console.
+    PtySlave(Arc<crate::pty::Pty>),
 }
 
 pub struct OpenFile {
@@ -245,6 +319,8 @@ impl Drop for OpenFile {
             Handle::File { node, .. } => with(|v| v.close_ref(node.mount)),
             Handle::Pipe { pipe, write } => pipe.close_end(*write),
             Handle::Socket { id } => crate::net::close(*id),
+            Handle::PtyMaster(p) => p.close(true),
+            Handle::PtySlave(p) => p.close(false),
             Handle::Console => {}
         }
     }
@@ -405,6 +481,19 @@ pub fn new_pipe() -> (OpenFile, OpenFile) {
         append: false,
     };
     (end(false), end(true))
+}
+
+/// Creates a pseudo-terminal of `cols` x `rows`: (master, slave).
+pub fn new_pty(cols: u32, rows: u32) -> (OpenFile, OpenFile) {
+    let p = Arc::new(crate::pty::Pty::new(cols, rows));
+    let end = |h: Handle| OpenFile {
+        handle: h,
+        offset: 0,
+        readable: true,
+        writable: true,
+        append: false,
+    };
+    (end(Handle::PtyMaster(p.clone())), end(Handle::PtySlave(p)))
 }
 
 /// Mount id of `/dev` (for tests).

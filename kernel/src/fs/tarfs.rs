@@ -24,6 +24,12 @@ const ROOT: Ino = 1;
 
 impl TarFs {
     pub fn new(archive: &'static [u8]) -> Self {
+        Self::under(archive, "")
+    }
+
+    /// Only the part of the archive under `prefix` (such as `bin`), as the
+    /// root of its own file system: the system files of an installed slot.
+    pub fn under(archive: &'static [u8], prefix: &str) -> Self {
         let dir = |name: &str| TNode {
             name: String::from(name),
             kind: Kind::Dir,
@@ -37,7 +43,15 @@ impl TarFs {
         for e in Archive::new(archive).flatten() {
             let mut buf = [0u8; 256];
             let p = e.path(&mut buf);
-            if p.is_empty() {
+            let p = if prefix.is_empty() {
+                p
+            } else {
+                match p.strip_prefix(prefix) {
+                    Some(rest) if rest.starts_with('/') => rest,
+                    _ => continue,
+                }
+            };
+            if p.trim_matches('/').is_empty() {
                 continue;
             }
             let mut parent = ROOT;

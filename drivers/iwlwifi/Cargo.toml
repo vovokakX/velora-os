@@ -1,0 +1,8 @@
+[package]
+name = "velora-iwlwifi"
+description = "Intel Wi-Fi cards: PCI ids, firmware names, the firmware file format"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false

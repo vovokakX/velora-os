@@ -12,6 +12,7 @@ mod arch;
 mod boot;
 mod console;
 mod crashlog;
+mod display;
 mod drivers;
 mod exec;
 mod fs;
@@ -21,8 +22,10 @@ mod input;
 mod ktest;
 mod mm;
 mod net;
+mod netman;
 mod panic;
 mod power;
+mod pty;
 mod sched;
 mod smp;
 mod sync;
@@ -134,6 +137,7 @@ extern "C" fn kmain_on_kernel_stack() -> ! {
     fs::init();
     fs::automount();
     net::init();
+    netman::init();
     arch::cpu::enable_interrupts();
     kok!(
         "scheduler running (preemptive, {} Hz time slices)",
@@ -151,11 +155,83 @@ extern "C" fn kmain_on_kernel_stack() -> ! {
     }
 }
 
-/// Starts `/bin/login` on the console, again each time a session ends.
+/// The Live system first shows the start menu (`/bin/velora-start`:
+/// graphical installation, installation in the terminal or the Live
+/// system). Then the graphical shell `/bin/lumi` runs (on an installed
+/// system always, on the Live system when the menu chose the desktop),
+/// again each time its user logs out. When Lumi cannot run (no screen,
+/// no fonts, `session=console` in desktop.conf: it ends with another
+/// status) or `velora.text` is on the command line, `/bin/login` runs on
+/// the console instead, again each time a session ends. `velora.nomenu`
+/// skips the menu; `velora.uitest` (the menu reports its widgets for
+/// automatic tests) and `velora.noanim` (no animations) are passed to it.
 #[cfg(not(feature = "ktest"))]
 fn run_sessions() -> ! {
+    let mut desktop = !fs::is_live();
+    if fs::is_live() && !boot::cmdline_has("velora.nomenu") {
+        tty::reset();
+        let mut argv = alloc::vec!["/bin/velora-start"];
+        if boot::cmdline_has("velora.uitest") {
+            argv.push("--uitest");
+        }
+        if boot::cmdline_has("velora.noanim") {
+            argv.push("--no-animations");
+        }
+        match exec::spawn("/bin/velora-start", &argv, &["PATH=/bin"]) {
+            Ok(pid) => {
+                // Status 3: the Live system with the desktop.
+                desktop = sched::wait_pid(pid) == Some(3);
+            }
+            Err(e) => kwarn!("cannot start /bin/velora-start: {:?}", e),
+        }
+    }
+    if boot::cmdline_has("velora.text") {
+        desktop = false;
+    }
+    // Lumi's recent crashes (uptime in ms) and the last status, which the
+    // next Lumi writes to its log.
+    let mut crashes: alloc::vec::Vec<u64> = alloc::vec::Vec::new();
+    let mut crashed: Option<alloc::string::String> = None;
     loop {
         tty::reset();
+        if desktop {
+            let mut argv = alloc::vec!["/bin/lumi"];
+            if let Some(s) = crashed.as_deref() {
+                argv.push("--crashed");
+                argv.push(s);
+            }
+            match exec::spawn("/bin/lumi", &argv, &["PATH=/bin"]) {
+                Ok(pid) => match sched::wait_pid(pid) {
+                    // Logged out: the login screen again.
+                    Some(0) => {
+                        crashed = None;
+                        continue;
+                    }
+                    // No screen or fonts, or session=console.
+                    Some(2) => kinfo!("lumi ended with status 2; console login"),
+                    status => {
+                        // A crash: start Lumi again, unless it keeps
+                        // crashing (three times in a minute).
+                        let now = time::uptime_ms();
+                        crashes.retain(|&t| now - t < 60_000);
+                        crashes.push(now);
+                        let code = status.unwrap_or(-1);
+                        crashed = Some(alloc::format!("{}", code));
+                        if crashes.len() < 3 {
+                            kwarn!("lumi crashed (status {}); starting it again", code);
+                            continue;
+                        }
+                        kwarn!(
+                            "lumi crashed 3 times in a minute (status {}); console login",
+                            code
+                        );
+                    }
+                },
+                Err(e) => kwarn!("cannot start /bin/lumi: {:?}", e),
+            }
+            desktop = false;
+            tty::reset();
+        }
         match exec::spawn("/bin/login", &["/bin/login"], &["PATH=/bin"]) {
             Ok(pid) => {
                 sched::wait_pid(pid);
@@ -196,10 +272,11 @@ fn init_interrupts() {
     apic::init(madt.lapic_address, &nmis).unwrap_or_else(|e| panic!("local APIC: {}", e));
     ioapic::init(madt).unwrap_or_else(|e| panic!("I/O APIC: {}", e));
     kok!(
-        "local APIC {} (id {}, {} mode), legacy PIC masked",
+        "local APIC {} (id {}, {} mode, task priority via {}), legacy PIC masked",
         apic::version(),
         apic::id(),
-        if apic::is_x2apic() { "x2APIC" } else { "xAPIC" }
+        if apic::is_x2apic() { "x2APIC" } else { "xAPIC" },
+        if apic::tpr_via_cr8() { "CR8" } else { "TPR" }
     );
     if let Some(h) = acpi.hpet {
         match hpet::init(h.address) {
@@ -235,7 +312,10 @@ fn init_interrupts() {
         Err(e) => panic!("timer calibration: {}", e),
     }
     match drivers::ps2::init(madt) {
-        Ok(()) => kok!("PS/2 keyboard (layouts EN, RU; Alt+Shift switches)"),
+        Ok(mouse) => kok!(
+            "PS/2 keyboard (layouts EN, RU; Alt+Shift switches){}",
+            if mouse { ", PS/2 mouse" } else { "" }
+        ),
         Err(e) => kwarn!("PS/2 keyboard: {}", e),
     }
 }

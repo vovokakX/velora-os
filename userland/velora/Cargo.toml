@@ -1,0 +1,27 @@
+[package]
+name = "velora"
+description = "velora update / velora back: signed system updates over HTTPS (D64)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "../build-support.rs"
+
+[[bin]]
+name = "velora"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+vlibc = { path = "../../libc/vlibc" }
+velora-auth = { path = "../../libc/auth" }
+velora-http = { path = "../../libc/http" }
+velora-update = { path = "../../libc/update" }
+# TLS (D64): rustls with the pure-Rust RustCrypto provider and the Mozilla
+# root certificates. The crypto crates need the RUSTFLAGS of build.sh
+# (software backends: the target has no SIMD).
+rustls = { version = "0.23", default-features = false, features = ["tls12"] }
+rustls-rustcrypto = { version = "0.0.2-alpha", default-features = false, features = ["alloc", "tls12"] }
+webpki-roots = "1"
+getrandom = { version = "0.2", features = ["custom"] }

@@ -17,6 +17,7 @@
 
 extern crate alloc;
 
+pub mod display;
 pub mod env;
 pub mod fs;
 pub mod heap;
@@ -32,6 +33,7 @@ pub mod time;
 #[cfg(feature = "cabi")]
 pub mod cabi;
 
+pub use rt::set_panic_hook;
 pub use velora_abi as abi;
 
 /// An error number from the kernel (positive, e.g. `EFAULT` = 14).
@@ -64,6 +66,7 @@ impl Errno {
             EINVAL => "EINVAL",
             EMFILE => "EMFILE",
             EFBIG => "EFBIG",
+            ENODEV => "ENODEV",
             ENOSPC => "ENOSPC",
             ESPIPE => "ESPIPE",
             EROFS => "EROFS",
