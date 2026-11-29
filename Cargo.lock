@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "fontsubset"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "generic-array"
@@ -163,7 +163,7 @@ dependencies = [
 
 [[package]]
 name = "kstrip"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "libc"
@@ -179,28 +179,28 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "mkinitrd"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "velora-tar",
 ]
 
 [[package]]
 name = "mkiso"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "velora-fat",
 ]
 
 [[package]]
 name = "mkpasswd"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "velora-auth",
 ]
 
 [[package]]
 name = "mkupdate"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "ed25519-dalek",
  "velora-auth",
@@ -209,7 +209,7 @@ dependencies = [
 
 [[package]]
 name = "mkusb"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "velora-fat",
  "velora-gpt",
@@ -306,38 +306,38 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "velora-abi"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-acpi"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-auth"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-dns"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-editor"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-exe"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-fat"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "velora-vfs",
 ]
 
 [[package]]
 name = "velora-fsck"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "velora-fat",
  "velora-vfs",
@@ -346,30 +346,30 @@ dependencies = [
 
 [[package]]
 name = "velora-gfx"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-gpt"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "velora-vfs",
 ]
 
 [[package]]
 name = "velora-hda"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-http"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-input"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-install"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "velora-auth",
  "velora-fat",
@@ -381,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "velora-installer-gui"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "velora-install",
  "velora-ui",
@@ -389,11 +389,11 @@ dependencies = [
 
 [[package]]
 name = "velora-iwlwifi"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-kernel"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "velora-abi",
  "velora-acpi",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "velora-lumi"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "velora-gfx",
  "velora-hda",
@@ -429,42 +429,42 @@ dependencies = [
 
 [[package]]
 name = "velora-mm"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-net"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-netman"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-pci"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-rtc"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-shell"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-tar"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-tty"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "velora-abi",
 ]
 
 [[package]]
 name = "velora-ui"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "fontdue",
  "velora-abi",
@@ -474,7 +474,7 @@ dependencies = [
 
 [[package]]
 name = "velora-update"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "ed25519-dalek",
  "velora-auth",
@@ -484,18 +484,18 @@ dependencies = [
 
 [[package]]
 name = "velora-usb"
-version = "0.16.0"
+version = "0.17.0"
 
 [[package]]
 name = "velora-vfs"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "velora-abi",
 ]
 
 [[package]]
 name = "velorafs"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "velora-vfs",
 ]
@@ -508,7 +508,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vlibc"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "velora-abi",
  "velora-dns",
