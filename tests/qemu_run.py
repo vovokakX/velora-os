@@ -1303,12 +1303,22 @@ def gui_step4(proc, reader, monitor, deadline):
     return 0
 
 
+def check_native_resolution(s, resolution):
+    """The framebuffer the kernel got is the display's own mode (the VGA
+    device's EDID-preferred xres x yres), not a smaller mode that QEMU or
+    the monitor would have to stretch: a stretched picture is blurred."""
+    want = "framebuffer console %s" % resolution
+    assert s.wait(want, timeout=60),         "the system did not choose the display's own resolution %s (no '%s')" % (resolution, want)
+    print("qemu_run: the framebuffer is the display's own resolution, %s" % resolution)
+
+
 def gui_screens_only(args, shots):
     """Every screen up to the confirmation at another resolution, then
     power off without installing."""
     def check(proc, reader, monitor, deadline):
         s = Session(proc, reader, monitor, deadline)
         try:
+            check_native_resolution(s, args.resolution)
             assert s.wait("velora-start: menu", timeout=120), "no start menu"
             gui_screen(s, monitor, shots, "start", wait=False)
             s.keys(["1"])
@@ -1458,6 +1468,7 @@ def run_lumi(args, work):
     def check(proc, reader, monitor, deadline):
         s = Session(proc, reader, monitor, deadline)
         try:
+            check_native_resolution(s, args.resolution)
             assert s.wait("velora-start: menu", timeout=120), "no start menu"
             s.keys(["3"])
             assert s.wait("velora-start: live desktop", timeout=30), "the menu did not choose the desktop"

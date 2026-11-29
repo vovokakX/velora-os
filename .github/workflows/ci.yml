@@ -36,6 +36,9 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           ls -l /dev/kvm || echo "no KVM, tests will use TCG"
 
+      - name: run-qemu.sh settings (-no-reboot, resolution, no DPI stretching)
+        run: ./tools/check-run-qemu.sh
+
       - name: Format check
         run: |
           cargo fmt --all -- --check
