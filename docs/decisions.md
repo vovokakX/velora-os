@@ -2038,3 +2038,57 @@ Appearance page, and their shared animation never ended.
   the slot on the disk or downloaded). QEMU test `update`: installation,
   refusal of an unknown key, the update from a USB drive, boot from slot
   `a`, the user's files kept.
+
+## D65. Картинки Kitty в терминале Lumi / Kitty images in Lumi's terminal
+
+**2026-11-29**
+
+**RU.** velofetch в терминале Lumi показывал ASCII-логотип: картинки
+умела только консоль ядра, а у псевдотерминала `tty` CELL_SIZE всегда
+давал `ENODEV`, и терминал Lumi пропускал строки APC.
+
+- Новая операция `pty(CELL_SIZE, master, ширина << 32 | высота)`: терминал
+  сообщает размер ячейки в пикселях, и `tty` CELL_SIZE на подчинённой
+  стороне его возвращает (0 — только текст, как раньше). Lumi задаёт его
+  при каждом изменении окна или масштаба (`Term::cell_size`).
+- `lumi/src/vt.rs` разбирает команды тем же `velora_gfx::kitty::Parser`,
+  что и консоль, с теми же действиями (`q`, `t`, `T`, `p`, `d`), политикой
+  курсора и прокруткой, чтобы картинка поместилась. Отличие от консоли:
+  картинка не рисуется в кадровый буфер, а режется на куски размером с
+  ячейку, и номер куска хранится в ячейке (`Cell::img`). Поэтому она
+  прокручивается с текстом, остаётся в истории, перерисовывается по
+  областям и пропадает там, где поверх пишется текст или пробелы. Слот
+  картинки освобождается, когда на неё не ссылается ни одна ячейка
+  экрана, истории и второго экрана.
+- Прозрачные пиксели смешиваются с фоном ячейки, поэтому у логотипа нет
+  фона. При смене размера ячейки показанные картинки масштабируются.
+- Терминал пишет в журнал `lumi: terminal image WxH pixels in CxR cells`;
+  по этой строке тест QEMU `lumi` проверяет velofetch и снимает
+  `build/logs/lumi-velofetch.png`. Тесты на хосте: `kitty_images_in_cells`
+  (ответ на запрос, куски, курсор, прокрутка, освобождение слота, ошибка)
+  и `the_terminal_shows_kitty_images` (картинка на кадре рабочего стола).
+
+**EN.** velofetch showed the ASCII logo in Lumi's terminal: only the
+kernel console showed images, `tty` CELL_SIZE always gave `ENODEV` in a
+pseudo-terminal, and Lumi's terminal skipped APC strings.
+
+- A new operation `pty(CELL_SIZE, master, width << 32 | height)`: the
+  terminal gives its cell size in pixels and `tty` CELL_SIZE on the slave
+  side returns it (0: text only, as before). Lumi sets it whenever the
+  window or the scale changes (`Term::cell_size`).
+- `lumi/src/vt.rs` parses commands with the console's
+  `velora_gfx::kitty::Parser`, with the same actions (`q`, `t`, `T`, `p`,
+  `d`), cursor policy and scrolling so that the picture fits. Unlike the
+  console, the picture is not drawn into a frame buffer: it is cut into
+  cell-sized tiles and each cell keeps its tile (`Cell::img`). So it
+  scrolls with the text, stays in the history, is redrawn by areas and
+  goes away where text or blanks are written over it. A picture's slot is
+  freed once no cell of the screen, the history or the other screen
+  refers to it.
+- Transparent pixels are blended over the cell background, so the logo has
+  no background. When the cell size changes, shown pictures are scaled.
+- The terminal logs `lumi: terminal image WxH pixels in CxR cells`; the
+  QEMU test `lumi` checks velofetch by it and saves
+  `build/logs/lumi-velofetch.png`. Host tests: `kitty_images_in_cells`
+  (the query answer, tiles, cursor, scrolling, freeing a slot, an error)
+  and `the_terminal_shows_kitty_images` (the picture on a desktop frame).

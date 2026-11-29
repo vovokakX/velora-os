@@ -208,6 +208,12 @@ Midnight (контраст текста не ниже 4.5:1 проверяет �
   `VELORA_SIGNING_KEY`; `tools/mkupdate` подписывает в `release.yml` и
   проверяет, что ключ совпадает. Свои ключи root — `/etc/velora/update-keys`.
   Тест QEMU `update`. Лицензии TLS — `docs/licenses/TLS-CRATES.txt`.
+- Картинки в терминале Lumi (ветка `lumi-term-images`, D65): `pty`
+  CELL_SIZE (2) — размер ячейки от терминала; `lumi/src/vt.rs` разбирает
+  Kitty парсером консоли, куски картинки хранятся в ячейках
+  (`Cell::img`); velofetch в Lumi показывает логотип картинкой, тест
+  `lumi` ждёт `lumi: terminal image`. CI проверяет `tools/run-qemu.sh`
+  (`tools/check-run-qemu.sh`: `-no-reboot`, разрешение, без растягивания).
 - Сеть и Wi-Fi (ветка `net-manager`, D63): служба в ядре — crate
   `kernel/netman` (`velora-netman`, `Manager`, `Radio`, `FakeRadio`,
   `Status`) и `kernel/src/netman.rs`; текст `/dev/netctl` (поля через
@@ -251,7 +257,7 @@ ping, TCP с хостом), `usb` (загрузка `velora-usb.img` как USB-
 наведение, смена экранов; проверяет MSI-X и частоту чтения указателя,
 `--xhci-polled` — опрос без MSI).
 ktest после каждой загрузки читает на хосте журнал паники
-(`velora-fsck --cat`). Решения D1–D64. Тест `lumi` (Live-образ, пункт 3:
+(`velora-fsck --cat`). Решения D1–D65. Тест `lumi` (Live-образ, пункт 3:
 вход, меню по Super, терминал, Plume, журнал Lumi, перезапуск Lumi после
 падения, кнопка питания; снимки в
 `build/logs/lumi-*.png`, вывод команд терминала проверяется через
@@ -479,7 +485,7 @@ userland/    отдельный workspace программ (login, vsh, plume, c
 tools/       mkiso, mkusb (velora-usb.img), mkinitrd, mkpasswd, kstrip, fsck (velora-fsck, --cat), fontgen, fontsubset, fetch-fonts.sh, run-qemu.sh
 installer/   core (velora-install: логика установки), gui (экраны и меню), velora-setup (терминал)
 tests/       qemu_run.py, uiclick.py (тест clicks)
-docs/        архитектура, карта памяти, системные вызовы, формат VeloraFS, сеть, железо (hardware.md), решения (D1–D64),
+docs/        архитектура, карта памяти, системные вызовы, формат VeloraFS, сеть, железо (hardware.md), решения (D1–D65),
              план, сторонние компоненты, заметки к релизам
 ```
 
